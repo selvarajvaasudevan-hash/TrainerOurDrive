@@ -895,13 +895,6 @@ details > summary {
   white-space: pre;
 }
 
-.footer {
-  text-align: center;
-  font-size: 0.72rem;
-  color: var(--muted);
-  opacity: 0.7;
-}
-
-.footer a {
-  color: inherit;
+.source-notice p {
+  margin: 0 0 4px;
 }

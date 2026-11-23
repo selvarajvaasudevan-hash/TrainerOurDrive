@@ -2,7 +2,7 @@
 
 TrainerOurDrive is licensed under the GNU Affero General Public License v3.0
 (see `LICENSE`). If you host a modified version, you must offer its source code
-to everyone who uses it (AGPL-3.0 section 13). The app footer links to the
+to everyone who uses it (AGPL-3.0 section 13). The app links to the
 source via `VITE_SOURCE_URL`.
 
 ## Third-party code

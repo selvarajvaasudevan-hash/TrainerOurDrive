@@ -143,7 +143,7 @@ downloaded. Saving rides to an account comes with M5.
 2. In Vercel: *Add New → Project*, import the repo. `vercel.json` sets the build
    (`npm run check && npm run build`, output `dist`).
 3. In *Settings → Environment Variables*, set `VITE_SOURCE_URL` to the GitHub
-   repo URL (see `.env.example`). The footer links to it, as AGPL-3.0 requires.
+   repo URL (see `.env.example`). The Diagnostics panel links to it (About), as AGPL-3.0 requires.
    For group rooms also set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
 4. Deploy. Vercel serves HTTPS, which Web Bluetooth needs.
 

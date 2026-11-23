@@ -1,7 +1,6 @@
 import { Checklist } from '@/components/Checklist';
 import { ControlCard } from '@/components/ControlCard';
 import { Diagnostics } from '@/components/Diagnostics';
-import { Footer } from '@/components/Footer';
 import { HeartRateCard } from '@/components/HeartRateCard';
 import { LiveTiles } from '@/components/LiveTiles';
 import { RidePanel } from '@/components/RidePanel';
@@ -31,7 +30,6 @@ export function App() {
       <LiveTiles />
       <Checklist />
       <Diagnostics />
-      <Footer />
       <RideView />
     </div>
   );

@@ -36,7 +36,7 @@ Supabase: Auth (profile: weight, FTP) · Postgres (rides) · Storage (.FIT) · R
 | **React 19 + TypeScript + Vite + Zustand** | Same stack as GlobeRide, which we plan to integrate. |
 | **Vercel static hosting** | Free, HTTPS by default (Web Bluetooth requires it), deploys on push. |
 | **Supabase for the backend** | Vercel functions can't hold WebSocket connections open, so rooms need a hosted realtime service. Supabase also provides auth, Postgres and file storage. |
-| **AGPL-3.0, public repo** | The BLE layer is adapted from Auuki (AGPL-3.0). Hosting a modified version obliges us to offer its source; a public repo plus a footer link does that. |
+| **AGPL-3.0, public repo** | The BLE layer is adapted from Auuki (AGPL-3.0). Hosting a modified version obliges us to offer its source; a public repo plus a source link (in Diagnostics → About) does that. |
 
 ## Bluetooth layer (milestone 1)
 

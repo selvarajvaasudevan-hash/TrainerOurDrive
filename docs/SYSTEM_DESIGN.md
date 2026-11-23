@@ -113,6 +113,12 @@ UI (ControlCard) → devices.ts → TrainerConnection.setTarget()
 - Page 25 reports status `2` (resistance calibration required) on every
   packet, even right after a spin-down in the Tacx Training app. Grade and ERG
   are accepted and confirmed regardless.
+- Page 80 reports manufacturer 89 (Tacx), model 2180.
+- Grade: resistance follows page 51 within a second or two.
+- ERG at 150 W, spun up first in a harder gear (~29 km/h): power settled from
+  199 W to 150 W in about 3 s and held 148–151 W while cadence fell from 62 to
+  54 rpm; page 25 reported "at target" throughout. Starting ERG at low wheel
+  speed instead stalls around 125 W at 25–30 rpm (the low-speed ERG trap).
 
 ### Planned: in-app calibration (separate feature, after M2)
 
@@ -153,7 +159,7 @@ Tacx running FE-C-only firmware isn't even listed. Plan:
 | # | Deliverable | Done when |
 |---|---|---|
 | **M1** ✓ | Connect trainer + HR, live data, Vercel deploy | A Vortex shows live watts on the deployed site |
-| **M2** | Trainer control: grade simulation, then ERG | A manual grade slider changes resistance on the Vortex |
+| **M2** ✓ | Trainer control: grade simulation, then ERG | A manual grade slider changes resistance on the Vortex |
 | M3 | Solo ride on a GPX route | Ride a GPX with elevation profile, speed from physics, auto grade |
 | M4 | Group room | Two riders in different houses see each other move on one route |
 | M5 | Accounts and saved rides | Ride saved to Supabase, exported .FIT uploads to Strava |

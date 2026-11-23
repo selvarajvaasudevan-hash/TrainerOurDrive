@@ -1,0 +1,103 @@
+# TrainerOurDrive
+
+A browser-based smart trainer app for riding with friends. No installs: open a
+link in Chrome or Edge and connect the trainer over Bluetooth.
+
+**Status: milestone 1.** Connect a trainer and a heart rate strap and see live
+power, cadence, speed and heart rate. The app is read-only for now: it never
+changes trainer resistance.
+
+See [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md) for the architecture and roadmap.
+
+## Supported hardware
+
+| Protocol | Covers | Notes |
+|---|---|---|
+| FTMS (Fitness Machine Service) | Most trainers made since 2020, incl. Tacx non-NEO models on recent firmware | Preferred |
+| Tacx FE-C over BLE | Tacx Vortex, Flux, Neo and other Tacx trainers | Fallback when FTMS is missing |
+| Cycling Power | Power meters, any trainer as a last resort | Read-only, no resistance control |
+| Heart Rate | Any Bluetooth HR strap or watch broadcasting HR | Separate connection |
+
+Only one trainer protocol is used per connection. Tacx trainers expose several
+at once, and driving two makes resistance jump between them.
+
+## Browsers
+
+Chrome, Edge or Opera on Windows, macOS, Linux or Android. **Not** Safari, and
+not any browser on iPhone/iPad (iOS has no Web Bluetooth; the Bluefy browser is a workaround).
+Web Bluetooth only works on `https://` or `http://localhost`.
+
+## Run locally
+
+Requires Node 20+.
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+```
+
+Then open http://localhost:5173 in Chrome or Edge.
+
+### Testing from another computer on your network
+
+Handy when the trainer is near a laptop but you develop on a desktop.
+
+1. On the dev machine, run `npm run dev:lan`. Vite prints a `Network:` URL such as `http://192.168.1.64:5173`.
+2. Allow the port through Windows Firewall on the dev machine. In an **admin** PowerShell:
+   ```powershell
+   New-NetFirewallRule -DisplayName "Vite dev 5173" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow -Profile Any
+   ```
+3. Web Bluetooth only runs on `https://` or `localhost`. On the laptop, open
+   `chrome://flags/#unsafely-treat-insecure-origin-as-secure` (Edge: `edge://flags/...`), add
+   `http://192.168.1.64:5173`, set it to **Enabled** and relaunch the browser.
+
+Alternatives: run the app on the laptop itself (`npm install && npm run dev`), or use the HTTPS Vercel deployment.
+
+Other scripts:
+
+```bash
+npm test           # parser and protocol unit tests (Vitest)
+npm run typecheck
+npm run check      # typecheck + tests, the same gate Vercel runs
+npm run build      # production build → dist/
+npm run preview    # serve the build at http://localhost:4173
+```
+
+## First test with a Tacx Vortex
+
+1. Plug the trainer in and pedal to wake it.
+2. Close Tacx Training, Zwift and any other app that might hold the trainer, and turn off Bluetooth on your phone.
+3. Calibrate (spin-down) in the Tacx Training app, then close it.
+4. In the app, leave Protocol on **Auto**, press **Connect** and pick the trainer.
+5. Pedal. The Power tile should follow your effort within a second.
+6. Open **Diagnostics** to see which services the trainer exposes, its firmware,
+   which protocol was chosen and the raw packets. To try the other path,
+   disconnect, set Protocol to *Tacx FE-C over BLE* or *FTMS* and connect again.
+
+## Deploy to Vercel
+
+1. Push this repository to a **public** GitHub repo.
+2. In Vercel: *Add New → Project*, import the repo. `vercel.json` sets the build
+   (`npm run check && npm run build`, output `dist`).
+3. In *Settings → Environment Variables*, set `VITE_SOURCE_URL` to the GitHub
+   repo URL (see `.env.example`). The footer links to it, as AGPL-3.0 requires.
+4. Deploy. Vercel serves HTTPS, which Web Bluetooth needs.
+
+## Project layout
+
+```
+src/
+  ble/                Bluetooth layer, no React. Portable into GlobeRide later.
+    parsers/          Pure byte → value decoders, unit tested
+    session.ts        Device chooser, GATT connect, auto-reconnect
+    trainer.ts        Trainer connection: picks one protocol, subscribes
+    heartRateMonitor.ts
+    devices.ts        App singletons wired to the store
+  store/live.ts       Zustand store: readings, device status, packet log
+  components/         React UI
+```
+
+## License
+
+GNU AGPL v3.0. The Bluetooth layer is adapted from
+[Auuki](https://github.com/dvmarinoff/Auuki). See [NOTICE.md](NOTICE.md).

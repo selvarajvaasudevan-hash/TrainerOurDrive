@@ -51,6 +51,13 @@ Used in milestone 3, in files that say so in a header comment:
 - `src/record/fitEncoder.ts`: FIT header, CRC and record layout from
   `src/lib/fitExporter.ts`.
 
+### Libraries and data
+
+- [Leaflet](https://leafletjs.com) (BSD-2-Clause) draws the route map.
+- Map tiles and data © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+  contributors (ODbL), credited on the map.
+- [supabase-js](https://github.com/supabase/supabase-js) (MIT) talks to Supabase for group rooms.
+
 `TrainerData` in `src/ble/types.ts` mirrors GlobeRide's field names and units.
 MIT code may be combined into this AGPL project, but code derived from Auuki
 cannot be contributed back to GlobeRide under MIT.

@@ -10,6 +10,8 @@ interface Props {
   route: Route;
   /** Rider position along the route, m. */
   distance: number;
+  /** Other riders in the room. */
+  others?: { id: string; distance: number; stale: boolean }[];
 }
 
 /**
@@ -17,7 +19,7 @@ interface Props {
  * the rider. The SVG stretches to the card width; labels are HTML so they
  * don't stretch with it.
  */
-export function ElevationProfile({ route, distance }: Props) {
+export function ElevationProfile({ route, distance, others = [] }: Props) {
   const { line, area, min, max } = useMemo(() => {
     const samples = profileSamples(route, 400);
     let lo = route.minElevation;
@@ -54,6 +56,20 @@ export function ElevationProfile({ route, distance }: Props) {
           <path d={area} className="profile__area" />
           <path d={area} className="profile__area profile__area--done" clipPath={`url(#${clipId})`} />
           <path d={line} className="profile__line" vectorEffect="non-scaling-stroke" />
+          {others.map((o) => {
+            const x = Math.min(1, Math.max(0, o.distance / route.totalDistance)) * W;
+            return (
+              <line
+                key={o.id}
+                x1={x}
+                x2={x}
+                y1="0"
+                y2={H}
+                className={o.stale ? 'profile__peer profile__peer--stale' : 'profile__peer'}
+                vectorEffect="non-scaling-stroke"
+              />
+            );
+          })}
           <line
             x1={done * W}
             x2={done * W}

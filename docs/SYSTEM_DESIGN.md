@@ -203,13 +203,47 @@ Tacx running FE-C-only firmware isn't even listed. Plan:
 
 ## Multiplayer rooms (M4)
 
-- Supabase Realtime channel per room, keyed by a short share code.
-- Each client broadcasts `{riderId, name, distanceM, powerW, wkg, heartRate, t}` about once a second.
-- Presence gives the live rider list. Gaps are computed on each client from distances.
-- "Keep together" mode: the room uses one shared distance (the group's leader or
-  average). Each rider still gets resistance from their own gradient, but speed
-  doesn't separate riders with different FTPs.
-- No server-side authority; it's a friends-only app, so trust the clients.
+```
+Create room:  loaded route ─► shareRoute() (≥10 m spacing, ≤6000 pts) ─► INSERT rooms {code, route_name, route}
+              host reloads the route from those points, so every rider has identical geometry
+Join room:    code ─► rpc get_room(code) ─► routeFromShared() ─► loadRoute()
+Live:         Realtime channel "room:<code>"
+                presence  {id, name, host}                       who's in the room
+                broadcast "state" {id, name, status, distance,   every rider, 1/s
+                                   speed, power, wkg, heartRate}
+                broadcast "start" {inMs: 10000, from}            host's group countdown
+UI:           RoomCard (code, invite link, rider list with gaps, Start group ride)
+              RouteMap (Leaflet + OpenStreetMap tiles: route, me, other riders) · profile markers
+```
+
+- **Database** (`supabase/migrations/*_rooms.sql`): one `rooms` table. With the
+  publishable key, clients may only insert; reading is by exact code through
+  the `security definer` function `get_room`, so routes (which can reveal where
+  someone lives) can't be listed. Rooms are treated as gone after 14 days.
+  Live positions never touch the database.
+- **Codes**: 6 characters from an alphabet without look-alikes (no I, O, 0, 1), ~1 billion codes.
+- **Identity**: no accounts yet (M5). The name is saved in the browser; the
+  rider id is new on every page load, so two tabs are two riders.
+- **Untrusted input**: every state, presence entry and route from the network
+  is validated and clamped (`room/peers.ts`, `room/routeShare.ts`). Names reach
+  the map as text nodes, never HTML.
+- **Group start**: the host broadcasts a *relative* countdown (10 s), so
+  computer clocks needn't agree. At zero each client starts its own ride if
+  the trainer is connected and its ride is ready; otherwise it says how to join in.
+  Late joiners press Start ride themselves.
+- **Gaps** are computed on each client from distances on the shared route; a
+  rider with no update for 10 s is greyed out, and leaves drop off via presence.
+- **Clocks**: a peer's freshness uses the local receive time, not the sender's clock.
+- **Loading**: supabase-js and Leaflet are loaded on first use, so solo riders don't download them.
+- **Map tiles** come from tile.openstreetmap.org with attribution. That's fine
+  for a few friends; heavier use should move to a tile provider with a key,
+  per the OSM tile usage policy.
+- No server-side authority; it's a friends-only app, so clients are trusted
+  (e.g. anyone can claim to be host).
+
+**Planned after M4: "keep together" mode.** The room uses one shared distance
+(the group's leader or average). Each rider still gets resistance from their own
+gradient, but speed doesn't separate riders with different FTPs.
 
 ## Milestones
 

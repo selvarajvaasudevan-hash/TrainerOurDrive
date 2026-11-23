@@ -431,6 +431,129 @@ input[type='range'] {
   grid-column: 1 / -1;
 }
 
+.profile__peer {
+  stroke: #3b82f6;
+  stroke-width: 2;
+}
+
+.profile__peer--stale {
+  stroke: var(--muted);
+}
+
+/* Map */
+.route-map {
+  position: relative;
+}
+
+.route-map__canvas {
+  height: 320px;
+  border-radius: 8px;
+  overflow: hidden;
+  z-index: 0; /* keep Leaflet's panes under page overlays */
+}
+
+.route-map__follow {
+  position: absolute;
+  right: 10px;
+  bottom: 24px;
+  z-index: 1000;
+}
+
+.map-label {
+  font-weight: 600;
+}
+
+/* Group room */
+.room-card,
+.room-form,
+.room-in {
+  display: grid;
+  gap: 12px;
+}
+
+.room-card p {
+  margin: 0;
+}
+
+.room-form input[type='text'] {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  width: 100%;
+}
+
+.room-form__row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.room-code {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.room-code > div {
+  display: grid;
+}
+
+.room-code__value {
+  font-family: var(--mono);
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+.room-countdown {
+  font-size: 1.4rem;
+  text-align: center;
+}
+
+.room-countdown strong {
+  font-size: 2.4rem;
+  color: var(--accent);
+}
+
+.riders {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  display: block;
+  overflow-x: auto;
+}
+
+.riders th,
+.riders td {
+  text-align: left;
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.riders th {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.riders__me td:first-child {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.riders__stale td {
+  color: var(--muted);
+}
+
 .ride-tiles {
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
 }

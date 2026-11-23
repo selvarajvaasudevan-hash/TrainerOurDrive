@@ -19,11 +19,14 @@
     "check": "npm run typecheck && npm test"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.119.2",
+    "leaflet": "^1.9.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zustand": "^5.0.2"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.22",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

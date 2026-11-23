@@ -146,11 +146,18 @@ function newEngine(route: Route): RideEngine {
   return new RideEngine(route, physicsParams(riderKg, bikeKg), ride().difficulty);
 }
 
-/** Loads a route ready to ride, replacing any ride not in progress. */
-export function loadRoute(route: Route): void {
-  if (engine && (engine.snapshot.status === 'riding' || engine.snapshot.status === 'paused')) return;
+/** True while a ride is riding or paused. */
+export function rideIsInProgress(): boolean {
+  const status = engine?.snapshot.status;
+  return status === 'riding' || status === 'paused';
+}
+
+/** Loads a route ready to ride, replacing any ride not in progress. Returns false during a ride. */
+export function loadRoute(route: Route): boolean {
+  if (rideIsInProgress()) return false;
   engine = newEngine(route);
   ride().setRoute(route, engine.snapshot);
+  return true;
 }
 
 export function unloadRoute(): void {

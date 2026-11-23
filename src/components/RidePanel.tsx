@@ -14,7 +14,22 @@ import {
 import type { RideSnapshot } from '@/ride/rideEngine';
 import { useLive } from '@/store/live';
 import { rideInProgress, useRide } from '@/store/ride';
+import { useNow } from '@/hooks/useNow';
+import { isStale } from '@/room/peers';
+import { useRoom } from '@/store/room';
 import { ElevationProfile } from './ElevationProfile';
+import { type MapRider, RouteMap } from './RouteMap';
+
+/** Other riders in the room, for the map and profile. Staleness is re-checked every second. */
+function useOtherRiders(): MapRider[] {
+  const peers = useRoom((s) => s.peers);
+  const now = useNow(1000);
+  return useMemo(
+    () =>
+      Object.values(peers).map((p) => ({ id: p.id, name: p.name, distance: p.distance, stale: isStale(p, now) })),
+    [peers, now],
+  );
+}
 
 function formatTime(ms: number): string {
   const s = Math.floor(ms / 1000);
@@ -30,6 +45,8 @@ export function RidePanel() {
   const route = useRide((s) => s.route);
   const ride = useRide((s) => s.ride);
   const routeError = useRide((s) => s.routeError);
+  const inRoom = useRoom((s) => s.status !== 'idle');
+  const others = useOtherRiders();
 
   return (
     <section className="card ride-panel" aria-labelledby="ride-title">
@@ -38,7 +55,11 @@ export function RidePanel() {
         {ride && <span className={`status status--${statusClass(ride.status)}`}>{STATUS_LABEL[ride.status]}</span>}
       </div>
 
-      <RoutePicker locked={rideInProgress(ride)} hasRoute={route !== null} />
+      {inRoom ? (
+        <p className="muted small">You're in a room: everyone rides the room's route. Leave the room to change it.</p>
+      ) : (
+        <RoutePicker locked={rideInProgress(ride)} hasRoute={route !== null} />
+      )}
       {routeError && (
         <p className="device-card__error" role="alert">
           {routeError}
@@ -48,7 +69,8 @@ export function RidePanel() {
       {route && ride && (
         <>
           <RouteSummary route={route} />
-          <ElevationProfile route={route} distance={ride.distance} />
+          <RouteMap route={route} distance={ride.distance} riding={ride.status === 'riding'} others={others} />
+          <ElevationProfile route={route} distance={ride.distance} others={others} />
           <RideTiles route={route} ride={ride} />
           <DifficultyField />
           <RideControls ride={ride} />

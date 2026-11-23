@@ -138,7 +138,31 @@ downloaded. Saving rides to an account comes with M5.
    (`npm run check && npm run build`, output `dist`).
 3. In *Settings → Environment Variables*, set `VITE_SOURCE_URL` to the GitHub
    repo URL (see `.env.example`). The footer links to it, as AGPL-3.0 requires.
+   For group rooms also set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
 4. Deploy. Vercel serves HTTPS, which Web Bluetooth needs.
+
+### Supabase (group rooms)
+
+1. Create a Supabase project. Copy its URL and **publishable** key (Project
+   Settings → API Keys) into `.env.local` and Vercel. Never use the secret key here.
+2. In the Supabase **SQL Editor**, run `supabase/migrations/20261123000000_rooms.sql`
+   once. It creates the `rooms` table, its access rules and `get_room()`.
+3. Realtime needs no setup: rooms use broadcast and presence on public channels.
+
+## Group rides
+
+1. Everyone connects their trainer and enters a name in **Group room**.
+2. One rider loads a route in **Route ride**, presses **Create room** and shares
+   the code or **Copy invite link** (the link opens the page with the code filled in).
+3. The others type the code and press **Join room**; the room's route loads for them.
+4. The host presses **Start group ride**: everyone sees a 10 s countdown and
+   their rides start together. Joining late? Press **Start ride** yourself.
+5. The map and elevation profile show everyone; the rider list shows distance,
+   gap (distance and seconds at your speed), W/kg and heart rate.
+
+To try it alone, open the page in two tabs (or two browsers): each tab is a
+separate rider. Only one tab can hold the trainer, but the other can still
+join, start and appear in the room.
 
 ## Project layout
 
@@ -155,6 +179,8 @@ src/
   route/              GPX reader, route geometry (elevation, grade, position by distance), demo route
   ride/               Physics (power → speed), ride engine (no React), ride session (timers, trainer, store)
   record/             1 Hz ride recorder, .FIT encoder, last-ride storage in the browser
+  room/               Group rooms: codes, route sharing, Supabase calls, Realtime channel, session
+supabase/migrations/  SQL to run once in the Supabase project
   store/live.ts       Zustand store: readings, device status, control state, packet log
   store/rider.ts      Rider and bike weight, saved in the browser until accounts (M5)
   store/ride.ts       Loaded route, ride progress, trainer difficulty

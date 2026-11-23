@@ -5,6 +5,7 @@ import { Footer } from '@/components/Footer';
 import { HeartRateCard } from '@/components/HeartRateCard';
 import { LiveTiles } from '@/components/LiveTiles';
 import { RidePanel } from '@/components/RidePanel';
+import { RoomCard } from '@/components/RoomCard';
 import { SupportBanner } from '@/components/SupportBanner';
 import { TrainerCard } from '@/components/TrainerCard';
 
@@ -13,7 +14,7 @@ export function App() {
     <div className="app">
       <header className="app-header">
         <h1>TrainerOurDrive</h1>
-        <p className="muted">Milestone 3: ride a GPX route with the trainer following the grade</p>
+        <p className="muted">Milestone 4: ride a route together in a group room</p>
       </header>
 
       <SupportBanner />
@@ -23,6 +24,7 @@ export function App() {
         <HeartRateCard />
       </section>
 
+      <RoomCard />
       <RidePanel />
       <ControlCard />
       <LiveTiles />

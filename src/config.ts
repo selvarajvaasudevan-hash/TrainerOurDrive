@@ -5,5 +5,9 @@
  */
 export const SOURCE_URL: string | null = import.meta.env.VITE_SOURCE_URL?.trim() || null;
 
+/** Supabase project for group rooms. Both are public by design; null when not set up. */
+export const SUPABASE_URL: string | null = import.meta.env.VITE_SUPABASE_URL?.trim() || null;
+export const SUPABASE_KEY: string | null = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || null;
+
 /** Readings older than this are shown as "--". */
 export const STALE_AFTER_MS = 3000;

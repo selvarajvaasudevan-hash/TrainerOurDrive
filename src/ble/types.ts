@@ -35,6 +35,45 @@ export const PROTOCOL_LABEL: Record<TrainerProtocol, string> = {
   cps: 'Cycling Power (read-only)',
 };
 
+/**
+ * What the app wants the trainer to do. 'off' means the app leaves resistance
+ * alone and, if it never took control, doesn't even claim it (M1 behaviour).
+ */
+export type ControlTarget =
+  | { mode: 'off' }
+  /** Simulated road gradient in percent, + uphill. */
+  | { mode: 'grade'; gradePct: number }
+  /** ERG: the trainer holds this power whatever the cadence. */
+  | { mode: 'erg'; watts: number };
+
+export type ControlMode = ControlTarget['mode'];
+
+/** Which control commands the connected trainer accepts. */
+export interface ControlCapabilities {
+  grade: boolean;
+  erg: boolean;
+}
+
+/** Sent to FE-C trainers (page 55) so simulated grades feel right for the rider. */
+export interface RiderWeights {
+  riderKg: number;
+  bikeKg: number;
+}
+
+/** FE-C page 25 byte 7: whether the trainer can hold the ERG target at the current speed. */
+export type TargetPowerLimit = 'ok' | 'speed-too-low' | 'speed-too-high' | 'unknown';
+
+/** Trainer self-reported state from FE-C page 25. */
+export interface TrainerFeedback {
+  targetPowerLimit: TargetPowerLimit;
+  powerCalibrationRequired: boolean;
+  resistanceCalibrationRequired: boolean;
+  userConfigurationRequired: boolean;
+}
+
+/** A byte buffer Web Bluetooth accepts for writes (backed by a plain ArrayBuffer). */
+export type Bytes = Uint8Array<ArrayBuffer>;
+
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 export type LogLevel = 'info' | 'warn' | 'error';
 

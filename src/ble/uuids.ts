@@ -14,7 +14,9 @@ export const SERVICE = {
 export const CHARACTERISTIC = {
   // Fitness Machine
   indoorBikeData: sig(0x2ad2),
+  fitnessMachineFeature: sig(0x2acc),
   fitnessMachineControlPoint: sig(0x2ad9),
+  fitnessMachineStatus: sig(0x2ada),
   // Cycling Power
   cyclingPowerMeasurement: sig(0x2a63),
   // Heart Rate

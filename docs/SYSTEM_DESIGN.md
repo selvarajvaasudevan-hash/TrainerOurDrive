@@ -63,22 +63,45 @@ click Connect
 
 - FE-C page 16 (speed) is decoded. Auuki stubs it to 0.
 - Retries keep their configured delay. Auuki's recursive retry drops it after the first attempt.
-- Rider weight will be sent from the real profile (M2). Auuki always sends 75 kg + 8 kg on FE-C.
+- FE-C rider and bike weight (page 55) come from the rider. Auuki always sends 75 kg + 8 kg.
+  Until accounts arrive (M5) they're entered on the page and saved in the browser.
+- FE-C reserved bytes are 0xFF as the profile requires. Auuki writes 0x00.
+- FE-C page 25 status flags are decoded (calibration needed, ERG target out of reach).
 
-### Read-only in milestone 1
+## Trainer control (milestone 2)
 
-M1 never writes to a control point. It can't change resistance, and it doesn't
-take FTMS control away from another app. Control arrives in M2:
+Connecting is still read-only. The app writes nothing, and doesn't claim FTMS
+control, until the rider picks Grade or ERG.
 
 | Mode | FTMS (control point 0x2AD9) | Tacx FE-C (characteristic fec3) |
 |---|---|---|
-| Request control | op 0x00 | — |
-| Grade simulation | op 0x11 (wind, grade 0.01 %, Crr, Cw) | page 51 track resistance; page 55 user weight first |
-| ERG | op 0x05 target power | page 49 target power |
+| Take control | op 0x00 Request Control, then 0x07 Start | — (no handshake) |
+| Before the first command | — | page 55 user configuration (weights) |
+| Grade simulation | op 0x11 (wind 0, grade 0.01 %, Crr 0.004, Cw 0.51) | page 51 track resistance (grade 0.01 %, offset −200 %; Crr 0.004) |
+| ERG | op 0x05 target power (W) | page 49 target power (0.25 W) |
+| Confirmation | indication `0x80 <op> <result>` | page 71 command status, requested with page 70 |
 
-Writes to the control point must be serialised: wait for each response (FTMS
-indication, or FE-C page 71) before sending the next command, and send at most
-one grade update per second.
+```
+UI (ControlCard) → devices.ts → TrainerConnection.setTarget()
+  → FtmsController | FecController   one per GATT connection, rebuilt on reconnect
+  → CommandQueue                      one command at a time, ≥ 1 s apart, newest target wins
+  → writeCharacteristic()             write with response, 3 tries
+```
+
+- **One command at a time.** FTMS waits for the trainer's `0x80` reply (3 s
+  timeout) before the next write. GlobeRide only waits for the GATT write
+  acknowledgement, which says nothing about whether the trainer accepted it.
+- **FE-C page 71 is not sent unprompted.** The trainer only sends it when asked
+  with page 70. Auuki "waits" for it without asking, so in practice its 1 s
+  timeout paces the writes. We send page 70 after each command and show the
+  confirmation when it comes, but never block on it, since not every firmware answers.
+- **Reconnect** builds a new controller, which redoes the FTMS handshake or
+  FE-C page 55, then re-sends the current target.
+- **Off and Disconnect** set a 0 % grade first, so the trainer isn't left hard.
+- **Losing control (FTMS).** Fitness Machine Status `0xFF` means another app
+  took control. The app says so, and the next change requests control again.
+- **ERG on a wheel-on trainer.** The Vortex can't hold a target at low wheel
+  speed. FE-C page 25 reports "speed too low/high", and the UI tells the rider to shift.
 
 ### Data contract
 
@@ -111,8 +134,8 @@ Tacx running FE-C-only firmware isn't even listed. Plan:
 
 | # | Deliverable | Done when |
 |---|---|---|
-| **M1** | Connect trainer + HR, live data, Vercel deploy | A Vortex shows live watts on the deployed site |
-| M2 | Trainer control: grade simulation, then ERG | A manual grade slider changes resistance on the Vortex |
+| **M1** ✓ | Connect trainer + HR, live data, Vercel deploy | A Vortex shows live watts on the deployed site |
+| **M2** | Trainer control: grade simulation, then ERG | A manual grade slider changes resistance on the Vortex |
 | M3 | Solo ride on a GPX route | Ride a GPX with elevation profile, speed from physics, auto grade |
 | M4 | Group room | Two riders in different houses see each other move on one route |
 | M5 | Accounts and saved rides | Ride saved to Supabase, exported .FIT uploads to Strava |

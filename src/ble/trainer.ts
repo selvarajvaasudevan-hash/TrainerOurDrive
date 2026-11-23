@@ -1,15 +1,23 @@
 import { CrankCadence } from './cadence';
+import type { ControlEvents, TrainerController } from './control/controller';
+import { FecController } from './control/fecController';
+import { parseFtmsFeatures } from './control/ftmsCommands';
+import { FtmsController } from './control/ftmsController';
 import { parseCyclingPowerMeasurement } from './parsers/cyclingPower';
-import { fecToTrainerData, parseFecMessage } from './parsers/fec';
+import { type FecMessage, fecToTrainerData, parseFecMessage } from './parsers/fec';
 import { parseIndoorBikeData } from './parsers/indoorBikeData';
 import { chooseProtocol } from './protocol';
 import { BleSession, subscribe } from './session';
 import type {
   ConnectionStatus,
+  ControlCapabilities,
+  ControlTarget,
   DeviceInfo,
   LogLevel,
   ProtocolPreference,
+  RiderWeights,
   TrainerData,
+  TrainerFeedback,
   TrainerProtocol,
 } from './types';
 import { CHARACTERISTIC, SERVICE, describeService } from './uuids';
@@ -20,6 +28,8 @@ export interface TrainerSession {
   /** Every service the browser let us see (those named in the chooser filters). */
   services: string[];
   info: DeviceInfo;
+  /** What the app can command on this connection; null when read-only (Cycling Power). */
+  control: ControlCapabilities | null;
 }
 
 export interface TrainerCallbacks {
@@ -28,7 +38,13 @@ export interface TrainerCallbacks {
   onSession(session: TrainerSession): void;
   /** `source` names the characteristic, e.g. "ftms" or "fec:page25", for diagnostics. */
   onData(data: TrainerData, raw: DataView, source: string): void;
+  /** Flags from FE-C page 25: calibration needed, ERG target out of reach, etc. */
+  onFeedback(feedback: TrainerFeedback): void;
+  control: Omit<ControlEvents, 'onLog'>;
 }
+
+/** How long Disconnect waits for the trainer to be set back to a flat road. */
+const RELEASE_TIMEOUT_MS = 2500;
 
 /**
  * The chooser lists any device with one of these services. Every service
@@ -50,16 +66,22 @@ const REQUEST_OPTIONS: RequestDeviceOptions = {
 };
 
 /**
- * A smart trainer connection. Milestone 1 is read-only on purpose: it only
- * subscribes to data notifications and never writes to a control point, so it
- * can't change resistance or fight another app over control. Resistance and
- * gradient control (FTMS 0x2AD9 / FE-C page 51) come in milestone 2.
+ * A smart trainer connection: live data from one protocol, plus resistance
+ * control (grade or ERG) over FTMS or FE-C.
+ *
+ * Connecting alone never writes to the trainer. Control starts on the first
+ * setTarget() other than 'off', and the target is re-sent after a reconnect.
  */
 export class TrainerConnection {
   private readonly session: BleSession;
   private preference: ProtocolPreference = 'auto';
+  private target: ControlTarget = { mode: 'off' };
+  private controller: TrainerController | null = null;
 
-  constructor(private readonly cb: TrainerCallbacks) {
+  constructor(
+    private readonly cb: TrainerCallbacks,
+    private rider: RiderWeights,
+  ) {
     this.session = new BleSession({
       onStatus: cb.onStatus,
       onLog: cb.onLog,
@@ -73,8 +95,38 @@ export class TrainerConnection {
     return this.session.open(REQUEST_OPTIONS);
   }
 
-  disconnect(): Promise<void> {
+  /** Puts the trainer back on a flat road if the app was controlling it, then disconnects. */
+  async disconnect(): Promise<void> {
+    await this.controller?.release(RELEASE_TIMEOUT_MS);
+    this.target = { mode: 'off' };
     return this.session.close();
+  }
+
+  setTarget(target: ControlTarget): void {
+    this.target = target;
+    this.controller?.apply(target);
+  }
+
+  setRider(rider: RiderWeights): void {
+    this.rider = rider;
+    this.controller?.setRider(rider);
+  }
+
+  private controlEvents(): ControlEvents {
+    return { ...this.cb.control, onLog: this.cb.onLog };
+  }
+
+  /** Makes `controller` current for this connection and drops it when the connection ends. */
+  private attach(controller: TrainerController, signal: AbortSignal): void {
+    this.controller = controller;
+    signal.addEventListener(
+      'abort',
+      () => {
+        controller.dispose();
+        if (this.controller === controller) this.controller = null;
+      },
+      { once: true },
+    );
   }
 
   private async setup(server: BluetoothRemoteGATTServer, signal: AbortSignal): Promise<void> {
@@ -93,23 +145,32 @@ export class TrainerConnection {
     const info = await readDeviceInfo(server);
     if (info.firmware) this.cb.onLog('info', `firmware ${info.firmware}`);
 
+    let control: ControlCapabilities | null = null;
+
     switch (protocol) {
       case 'ftms': {
         const service = await server.getPrimaryService(SERVICE.fitnessMachine);
         const ch = await service.getCharacteristic(CHARACTERISTIC.indoorBikeData);
         await subscribe(ch, signal, (v) => this.cb.onData(parseIndoorBikeData(v), v, 'ftms'));
+        control = await this.setupFtmsControl(service, signal);
         break;
       }
       case 'fec': {
         const service = await server.getPrimaryService(SERVICE.tacxFec);
+        const fec3 = await service.getCharacteristic(CHARACTERISTIC.tacxFecTx);
+        const controller = new FecController(fec3, this.rider, this.controlEvents());
+        this.attach(controller, signal);
+
         const ch = await service.getCharacteristic(CHARACTERISTIC.tacxFecRx);
         await subscribe(ch, signal, (v) => {
           const msg = parseFecMessage(v);
           if (!msg) return;
-          const source =
-            msg.kind === 'other' ? `fec:page${msg.page}` : msg.kind === 'general' ? 'fec:page16' : 'fec:page25';
-          this.cb.onData(fecToTrainerData(msg), v, source);
+          if (msg.kind === 'trainer') this.cb.onFeedback(msg.feedback);
+          if (msg.kind === 'commandStatus') controller.onCommandStatus(msg);
+          this.cb.onData(fecToTrainerData(msg), v, fecSource(msg));
         });
+        // FE-C has no feature list; every Tacx FE-C trainer takes both page 51 and page 49.
+        control = { grade: true, erg: true };
         break;
       }
       case 'cps': {
@@ -130,7 +191,62 @@ export class TrainerConnection {
     }
 
     this.cb.onLog('info', `listening via ${protocol.toUpperCase()}`);
-    this.cb.onSession({ name: server.device.name ?? null, protocol, services, info });
+    this.cb.onSession({ name: server.device.name ?? null, protocol, services, info, control });
+
+    // After a reconnect, pick up where we were.
+    if (this.target.mode !== 'off') this.controller?.apply(this.target);
+  }
+
+  /** Subscribes to the FTMS control point and status. Returns null if the trainer has no control point. */
+  private async setupFtmsControl(
+    service: BluetoothRemoteGATTService,
+    signal: AbortSignal,
+  ): Promise<ControlCapabilities | null> {
+    let controlPoint: BluetoothRemoteGATTCharacteristic;
+    try {
+      controlPoint = await service.getCharacteristic(CHARACTERISTIC.fitnessMachineControlPoint);
+    } catch {
+      this.cb.onLog('warn', 'no FTMS control point: this trainer is read-only over FTMS');
+      return null;
+    }
+
+    const controller = new FtmsController(controlPoint, this.controlEvents());
+    this.attach(controller, signal);
+    // Indications must be on before the first write, or the replies are lost.
+    await subscribe(controlPoint, signal, (v) => controller.onControlPoint(v));
+
+    try {
+      const status = await service.getCharacteristic(CHARACTERISTIC.fitnessMachineStatus);
+      await subscribe(status, signal, (v) => controller.onMachineStatus(v));
+    } catch {
+      // Optional: only used to notice another app taking control.
+    }
+
+    try {
+      const features = parseFtmsFeatures(
+        await (await service.getCharacteristic(CHARACTERISTIC.fitnessMachineFeature)).readValue(),
+      );
+      if (features) {
+        this.cb.onLog('info', `FTMS supports: grade ${features.grade ? 'yes' : 'no'}, ERG ${features.erg ? 'yes' : 'no'}`);
+        return features;
+      }
+    } catch {
+      // Some firmware refuses the read. Assume both and let the trainer's replies say otherwise.
+    }
+    return { grade: true, erg: true };
+  }
+}
+
+function fecSource(msg: FecMessage): string {
+  switch (msg.kind) {
+    case 'general':
+      return 'fec:page16';
+    case 'trainer':
+      return 'fec:page25';
+    case 'commandStatus':
+      return 'fec:page71';
+    case 'other':
+      return `fec:page${msg.page}`;
   }
 }
 

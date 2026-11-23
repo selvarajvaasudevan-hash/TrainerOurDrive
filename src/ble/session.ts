@@ -1,4 +1,4 @@
-import type { ConnectionStatus, LogLevel } from './types';
+import type { Bytes, ConnectionStatus, LogLevel } from './types';
 
 export interface SessionHooks {
   onStatus(status: ConnectionStatus): void;
@@ -109,6 +109,28 @@ export class BleSession {
       await this.close();
     } finally {
       this.reconnecting = false;
+    }
+  }
+}
+
+/**
+ * Writes to a characteristic, with a response when it supports one. Retries a
+ * couple of times: a write can fail transiently ("GATT operation already in
+ * progress") right after connecting.
+ */
+export async function writeCharacteristic(
+  characteristic: BluetoothRemoteGATTCharacteristic,
+  bytes: Bytes,
+  attempts = 3,
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      if (characteristic.properties.write) await characteristic.writeValueWithResponse(bytes);
+      else await characteristic.writeValueWithoutResponse(bytes);
+      return;
+    } catch (err) {
+      if (attempt >= attempts) throw err;
+      await sleep(250 * attempt);
     }
   }
 }

@@ -1,4 +1,5 @@
 import { Checklist } from '@/components/Checklist';
+import { ControlCard } from '@/components/ControlCard';
 import { Diagnostics } from '@/components/Diagnostics';
 import { Footer } from '@/components/Footer';
 import { HeartRateCard } from '@/components/HeartRateCard';
@@ -11,7 +12,7 @@ export function App() {
     <div className="app">
       <header className="app-header">
         <h1>TrainerOurDrive</h1>
-        <p className="muted">Milestone 1: connect your trainer and read live watts</p>
+        <p className="muted">Milestone 2: control your trainer with a grade or an ERG target</p>
       </header>
 
       <SupportBanner />
@@ -21,6 +22,7 @@ export function App() {
         <HeartRateCard />
       </section>
 
+      <ControlCard />
       <LiveTiles />
       <Checklist />
       <Diagnostics />

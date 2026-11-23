@@ -1,0 +1,142 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseFecMessage } from '../parsers/fec';
+import { antFrame as antTestFrame, fakeCharacteristic, view } from '../testUtils';
+import type { ControlEvents } from './controller';
+import { FecController } from './fecController';
+import { FtmsController } from './ftmsController';
+
+function events() {
+  return {
+    onLog: vi.fn(),
+    onSent: vi.fn(),
+    onConfirmed: vi.fn(),
+    onError: vi.fn(),
+  } satisfies ControlEvents;
+}
+
+/** Page number of an ANT frame written to fec3. */
+const pageOf = (frame: number[]) => frame[4];
+
+describe('FecController', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('sends rider weight first, then the grade a second later with a page 70 status request', async () => {
+    const { characteristic, writes } = fakeCharacteristic();
+    const ev = events();
+    const fec = new FecController(characteristic, { riderKg: 80, bikeKg: 10 }, ev);
+
+    fec.apply({ mode: 'grade', gradePct: 4.5 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes.map(pageOf)).toEqual([55]);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(writes.map(pageOf)).toEqual([55, 51, 70]);
+    expect(ev.onSent).toHaveBeenCalledWith('grade 4.5 %');
+  });
+
+  it('reports the trainer confirming a command through page 71', () => {
+    const { characteristic } = fakeCharacteristic();
+    const ev = events();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, ev);
+
+    const msg = parseFecMessage(antTestFrame([0x47, 51, 3, 0, 0xff, 0xe2, 0x4f, 0x50]));
+    if (msg?.kind !== 'commandStatus') throw new Error('expected page 71');
+    fec.onCommandStatus(msg);
+    expect(ev.onConfirmed).toHaveBeenCalledWith('grade 4.5 %');
+
+    const rejected = parseFecMessage(antTestFrame([0x47, 49, 4, 3, 0xff, 0xff, 0xe8, 0x03]));
+    if (rejected?.kind !== 'commandStatus') throw new Error('expected page 71');
+    fec.onCommandStatus(rejected);
+    expect(ev.onError).toHaveBeenCalledWith(expect.stringContaining('ERG 250 W'));
+  });
+
+  it('sends only the newest grade while the slider moves', async () => {
+    const { characteristic, writes } = fakeCharacteristic();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, events());
+
+    for (const g of [1, 2, 3, 4, 5]) fec.apply({ mode: 'grade', gradePct: g });
+    await vi.advanceTimersByTimeAsync(3000);
+    const grades = writes.filter((w) => pageOf(w) === 51);
+    expect(grades).toHaveLength(1);
+    expect(grades[0]!.slice(9, 11)).toEqual([0x14, 0x50]); // 5 % → 20500 = 0x5014
+  });
+
+  it('puts the trainer back on a flat road on release, and does nothing if it never controlled', async () => {
+    const idle = fakeCharacteristic();
+    await new FecController(idle.characteristic, { riderKg: 75, bikeKg: 9 }, events()).release(100);
+    expect(idle.writes).toEqual([]);
+
+    const { characteristic, writes } = fakeCharacteristic();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, events());
+    fec.apply({ mode: 'erg', watts: 200 });
+    await vi.advanceTimersByTimeAsync(1000);
+    const released = fec.release(5000);
+    await vi.advanceTimersByTimeAsync(1000);
+    await released;
+    const last51 = writes.filter((w) => pageOf(w) === 51).at(-1);
+    expect(last51?.slice(9, 11)).toEqual([0x20, 0x4e]); // 0 %
+  });
+});
+
+describe('FtmsController', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  /** A trainer that answers every write with [0x80, op, result]. */
+  function trainer(resultFor: (op: number) => number = () => 0x01) {
+    let controller: FtmsController | null = null;
+    const fake = fakeCharacteristic((bytes) => {
+      const op = bytes[0]!;
+      queueMicrotask(() => controller?.onControlPoint(view([0x80, op, resultFor(op)])));
+    });
+    const ev = events();
+    controller = new FtmsController(fake.characteristic, ev);
+    return { ftms: controller, writes: fake.writes, ev };
+  }
+
+  it('does nothing while off, so connecting stays read-only', async () => {
+    const { ftms, writes } = trainer();
+    ftms.apply({ mode: 'off' });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(writes).toEqual([]);
+  });
+
+  it('requests control and starts before the first grade, then confirms it', async () => {
+    const { ftms, writes, ev } = trainer();
+    ftms.apply({ mode: 'grade', gradePct: 4.5 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(writes).toEqual([[0x00], [0x07], [0x11, 0, 0, 0xc2, 0x01, 40, 51]]);
+    expect(ev.onConfirmed).toHaveBeenCalledWith('grade 4.5 %');
+    expect(ev.onError).not.toHaveBeenCalled();
+  });
+
+  it('reports a refused control request and sends no target', async () => {
+    const { ftms, writes, ev } = trainer((op) => (op === 0x00 ? 0x05 : 0x01));
+    ftms.apply({ mode: 'erg', watts: 200 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(writes).toEqual([[0x00]]);
+    expect(ev.onError).toHaveBeenCalledWith(expect.stringMatching(/another app/));
+  });
+
+  it('times out when the trainer never answers', async () => {
+    const fake = fakeCharacteristic();
+    const ev = events();
+    new FtmsController(fake.characteristic, ev).apply({ mode: 'grade', gradePct: 1 });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(ev.onError).toHaveBeenCalledWith(expect.stringMatching(/didn't answer the control request/));
+  });
+
+  it('takes control again after another app claims it', async () => {
+    const { ftms, writes, ev } = trainer();
+    ftms.apply({ mode: 'grade', gradePct: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    ftms.onMachineStatus(view([0xff]));
+    expect(ev.onError).toHaveBeenCalledWith(expect.stringMatching(/took control/));
+
+    writes.length = 0;
+    ftms.apply({ mode: 'grade', gradePct: 2 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(writes.map((w) => w[0])).toEqual([0x00, 0x07, 0x11]);
+  });
+});

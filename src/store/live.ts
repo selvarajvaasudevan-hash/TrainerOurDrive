@@ -1,6 +1,17 @@
 import { create } from 'zustand';
 import type { TrainerSession } from '@/ble/trainer';
-import type { ConnectionStatus, DeviceInfo, LogLevel, TrainerData, TrainerProtocol } from '@/ble/types';
+import type {
+  ConnectionStatus,
+  ControlCapabilities,
+  ControlMode,
+  DeviceInfo,
+  LogLevel,
+  RiderWeights,
+  TrainerData,
+  TrainerFeedback,
+  TrainerProtocol,
+} from '@/ble/types';
+import { loadRider } from './rider';
 
 /** A value plus when it arrived, so the UI can blank readings that go stale. */
 export interface Reading {
@@ -18,6 +29,25 @@ export interface TrainerSlot extends DeviceSlot {
   protocol: TrainerProtocol | null;
   services: string[];
   info: DeviceInfo;
+  /** What this connection can command; null when read-only. */
+  control: ControlCapabilities | null;
+  /** Latest FE-C page 25 flags. */
+  feedback: TrainerFeedback | null;
+}
+
+/** A command label and when it happened, e.g. "grade 4.5 %". */
+export interface Stamp {
+  label: string;
+  at: number;
+}
+
+export interface ControlState {
+  mode: ControlMode;
+  gradePct: number;
+  ergWatts: number;
+  sent: Stamp | null;
+  confirmed: Stamp | null;
+  error: string | null;
 }
 
 export interface RawPacket {
@@ -37,6 +67,8 @@ export type DeviceId = 'trainer' | 'hrm';
 interface LiveState {
   trainer: TrainerSlot;
   hrm: DeviceSlot;
+  control: ControlState;
+  rider: RiderWeights;
 
   power: Reading | null;
   power3s: Reading | null;
@@ -56,6 +88,9 @@ interface LiveState {
   setError(id: DeviceId, error: string | null): void;
   setTrainerSession(session: TrainerSession): void;
   setHrmName(name: string | null): void;
+  setTrainerFeedback(feedback: TrainerFeedback): void;
+  setControl(patch: Partial<ControlState>): void;
+  setRider(rider: RiderWeights): void;
   ingestTrainer(data: TrainerData, packet: Omit<RawPacket, 'at'>): void;
   ingestHeartRate(heartRate: number, packet: Omit<RawPacket, 'at'>): void;
   addLog(level: LogLevel, message: string): void;
@@ -78,11 +113,31 @@ const emptyTrainer: TrainerSlot = {
   protocol: null,
   services: [],
   info: {},
+  control: null,
+  feedback: null,
 };
+
+export const initialControl: ControlState = {
+  mode: 'off',
+  gradePct: 0,
+  ergWatts: 150,
+  sent: null,
+  confirmed: null,
+  error: null,
+};
+
+const sameFeedback = (a: TrainerFeedback | null, b: TrainerFeedback): boolean =>
+  a !== null &&
+  a.targetPowerLimit === b.targetPowerLimit &&
+  a.powerCalibrationRequired === b.powerCalibrationRequired &&
+  a.resistanceCalibrationRequired === b.resistanceCalibrationRequired &&
+  a.userConfigurationRequired === b.userConfigurationRequired;
 
 export const useLive = create<LiveState>()((set) => ({
   trainer: emptyTrainer,
   hrm: { status: 'disconnected', name: null, error: null },
+  control: initialControl,
+  rider: loadRider(),
   power: null,
   power3s: null,
   cadence: null,
@@ -105,10 +160,20 @@ export const useLive = create<LiveState>()((set) => ({
         protocol: session.protocol,
         services: session.services,
         info: session.info,
+        control: session.control,
+        feedback: null,
       },
     })),
 
   setHrmName: (name) => set((s) => ({ hrm: { ...s.hrm, name } })),
+
+  // Page 25 arrives about 4 times a second; only re-render when a flag changes.
+  setTrainerFeedback: (feedback) =>
+    set((s) => (sameFeedback(s.trainer.feedback, feedback) ? s : { trainer: { ...s.trainer, feedback } })),
+
+  setControl: (patch) => set((s) => ({ control: { ...s.control, ...patch } })),
+
+  setRider: (rider) => set({ rider }),
 
   ingestTrainer: (data, packet) =>
     set((s) => {

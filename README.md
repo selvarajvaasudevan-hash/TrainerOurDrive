@@ -3,9 +3,10 @@
 A browser-based smart trainer app for riding with friends. No installs: open a
 link in Chrome or Edge and connect the trainer over Bluetooth.
 
-**Status: milestone 1.** Connect a trainer and a heart rate strap and see live
-power, cadence, speed and heart rate. The app is read-only for now: it never
-changes trainer resistance.
+**Status: milestone 2.** Connect a trainer and a heart rate strap and see live
+power, cadence, speed and heart rate. Set the trainer's resistance with a
+simulated grade or an ERG power target, over FTMS or Tacx FE-C. Connecting
+alone stays read-only: the app only writes to the trainer once you pick Grade or ERG.
 
 See [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md) for the architecture and roadmap.
 
@@ -56,7 +57,7 @@ Alternatives: run the app on the laptop itself (`npm install && npm run dev`), o
 Other scripts:
 
 ```bash
-npm test           # parser and protocol unit tests (Vitest)
+npm test           # parser, command encoder and controller unit tests (Vitest)
 npm run typecheck
 npm run check      # typecheck + tests, the same gate Vercel runs
 npm run build      # production build → dist/
@@ -74,6 +75,24 @@ npm run preview    # serve the build at http://localhost:4173
    which protocol was chosen and the raw packets. To try the other path,
    disconnect, set Protocol to *Tacx FE-C over BLE* or *FTMS* and connect again.
 
+## Testing resistance control
+
+1. Enter your rider and bike weight in the **Resistance** card. They're saved in
+   this browser and sent to FE-C trainers (page 55) before the first command.
+2. Connect the trainer and start pedalling at an easy, steady cadence.
+3. Pick **Grade** and raise the slider to 3–5 %. Within a second or two the
+   pedalling should get harder; back to 0 % and it eases off. The slider sends
+   at most one command per second, always the latest value.
+4. Under the slider, **Sent grade 4.0 %** means the command was written;
+   **✓ Trainer confirmed grade 4.0 %** means the trainer acknowledged it (FTMS
+   reply, or FE-C page 71). Some FE-C firmware never sends page 71, so "Sent"
+   alone is not a failure if the resistance changes.
+5. Pick **ERG**, set 150 W and pedal. Power should settle near the target
+   whatever your cadence. On a wheel-on trainer like the Vortex, if a note says
+   the speed is too low, shift to a harder gear.
+6. **Off** or **Disconnect** put the trainer back on a flat road (0 %) first.
+7. Every command appears in **Diagnostics → Log** as hex (`tx page 51 …` for FE-C, `tx grade …` for FTMS).
+
 ## Deploy to Vercel
 
 1. Push this repository to a **public** GitHub repo.
@@ -89,11 +108,14 @@ npm run preview    # serve the build at http://localhost:4173
 src/
   ble/                Bluetooth layer, no React. Portable into GlobeRide later.
     parsers/          Pure byte → value decoders, unit tested
+    control/          Resistance control: FTMS and FE-C command encoders, a
+                      one-at-a-time command queue, and a controller per protocol
     session.ts        Device chooser, GATT connect, auto-reconnect
-    trainer.ts        Trainer connection: picks one protocol, subscribes
+    trainer.ts        Trainer connection: picks one protocol, subscribes, controls
     heartRateMonitor.ts
     devices.ts        App singletons wired to the store
-  store/live.ts       Zustand store: readings, device status, packet log
+  store/live.ts       Zustand store: readings, device status, control state, packet log
+  store/rider.ts      Rider and bike weight, saved in the browser until accounts (M5)
   components/         React UI
 ```
 

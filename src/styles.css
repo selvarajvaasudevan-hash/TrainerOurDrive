@@ -164,7 +164,8 @@ a {
   color: var(--muted);
 }
 
-select {
+select,
+input[type='number'] {
   font: inherit;
   color: var(--text);
   background: var(--surface-2);
@@ -195,11 +196,140 @@ select {
   border-color: var(--border);
 }
 
+.stepper__nudge:disabled {
+  cursor: not-allowed;
+}
+
 .btn:focus-visible,
 select:focus-visible,
-summary:focus-visible {
+input:focus-visible,
+summary:focus-visible,
+.segmented__btn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* Resistance control */
+.control-card {
+  display: grid;
+  gap: 12px;
+}
+
+.control-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.control-card h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.control-card p {
+  margin: 0;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.segmented__btn {
+  font: inherit;
+  font-weight: 600;
+  padding: 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.segmented__btn[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.segmented__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.stepper {
+  display: grid;
+  gap: 8px;
+}
+
+.stepper__value {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepper__number {
+  font-size: 3rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.stepper__unit {
+  margin-left: 6px;
+  color: var(--muted);
+}
+
+.stepper__controls {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.stepper__nudge {
+  min-width: 48px;
+  font-size: 1.2rem;
+  padding: 6px 12px;
+}
+
+input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.control-status__ok {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.notes {
+  margin: 0;
+  padding: 10px 12px 10px 28px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  display: grid;
+  gap: 4px;
+}
+
+.rider {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.rider input {
+  width: 100%;
+}
+
+.rider__hint {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 /* Live tiles */

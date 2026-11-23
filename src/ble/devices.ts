@@ -1,9 +1,10 @@
-import { useLive } from '@/store/live';
+import { type ControlState, initialControl, useLive } from '@/store/live';
+import { saveRider } from '@/store/rider';
 import { toHex } from './bytes';
 import { describeBleError } from './errors';
 import { HeartRateConnection } from './heartRateMonitor';
 import { TrainerConnection } from './trainer';
-import type { ProtocolPreference } from './types';
+import type { ControlMode, ControlTarget, ProtocolPreference, RiderWeights } from './types';
 
 /**
  * App-wide device singletons, wired to the live store. Components call these
@@ -11,12 +12,24 @@ import type { ProtocolPreference } from './types';
  */
 const store = () => useLive.getState();
 
-const trainer = new TrainerConnection({
-  onStatus: (status) => store().setStatus('trainer', status),
-  onLog: (level, message) => store().addLog(level, `trainer: ${message}`),
-  onSession: (session) => store().setTrainerSession(session),
-  onData: (data, raw, source) => store().ingestTrainer(data, { source, hex: toHex(raw) }),
-});
+const trainer = new TrainerConnection(
+  {
+    onStatus: (status) => store().setStatus('trainer', status),
+    onLog: (level, message) => store().addLog(level, `trainer: ${message}`),
+    onSession: (session) => store().setTrainerSession(session),
+    onData: (data, raw, source) => store().ingestTrainer(data, { source, hex: toHex(raw) }),
+    onFeedback: (feedback) => store().setTrainerFeedback(feedback),
+    control: {
+      onSent: (label) => store().setControl({ sent: { label, at: Date.now() }, error: null }),
+      onConfirmed: (label) => store().setControl({ confirmed: { label, at: Date.now() } }),
+      onError: (message) => {
+        store().setControl({ error: message });
+        store().addLog('error', `trainer: ${message}`);
+      },
+    },
+  },
+  store().rider,
+);
 
 const heartRateMonitor = new HeartRateConnection({
   onStatus: (status) => store().setStatus('hrm', status),
@@ -39,6 +52,35 @@ export async function connectTrainer(preference: ProtocolPreference): Promise<vo
 
 export async function disconnectTrainer(): Promise<void> {
   await trainer.disconnect();
+  // Start the next connection read-only, rather than re-applying an old target.
+  store().setControl({ ...initialControl, gradePct: store().control.gradePct, ergWatts: store().control.ergWatts });
+}
+
+function targetOf(c: Pick<ControlState, 'mode' | 'gradePct' | 'ergWatts'>): ControlTarget {
+  switch (c.mode) {
+    case 'off':
+      return { mode: 'off' };
+    case 'grade':
+      return { mode: 'grade', gradePct: c.gradePct };
+    case 'erg':
+      return { mode: 'erg', watts: c.ergWatts };
+  }
+}
+
+function updateControl(patch: Partial<Pick<ControlState, 'mode' | 'gradePct' | 'ergWatts'>>): void {
+  store().setControl({ ...patch, error: null });
+  trainer.setTarget(targetOf(store().control));
+}
+
+export const setControlMode = (mode: ControlMode): void => updateControl({ mode });
+export const setGrade = (gradePct: number): void => updateControl({ gradePct });
+export const setErgWatts = (ergWatts: number): void => updateControl({ ergWatts });
+
+/** Saves the weights in this browser and sends them to an FE-C trainer. */
+export function setRiderWeights(rider: RiderWeights): void {
+  store().setRider(rider);
+  saveRider(rider);
+  trainer.setRider(rider);
 }
 
 export async function connectHeartRateMonitor(): Promise<void> {

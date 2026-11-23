@@ -6,8 +6,32 @@ describe('parseFecMessage', () => {
   it('reads page 25 power and cadence, masking the trainer status nibble', () => {
     // power 300 W = 0x12C → byte 5 = 0x2C, byte 6 low nibble = 0x1; status nibble 0x3
     const msg = parseFecMessage(antFrame([0x19, 7, 90, 0x10, 0x27, 0x2c, 0x31, 0x20]));
-    expect(msg).toEqual({ kind: 'trainer', eventCount: 7, cadence: 90, accumulatedPower: 10000, power: 300 });
+    expect(msg).toMatchObject({ kind: 'trainer', eventCount: 7, cadence: 90, accumulatedPower: 10000, power: 300 });
     expect(fecToTrainerData(msg!)).toEqual({ power: 300, cadence: 90 });
+  });
+
+  it('reads page 25 trainer status and target power flags', () => {
+    // status nibble 0x3: power + resistance calibration required; byte 7 = 0x20: at target
+    expect(parseFecMessage(antFrame([0x19, 7, 90, 0x10, 0x27, 0x2c, 0x31, 0x20]))).toMatchObject({
+      feedback: {
+        targetPowerLimit: 'ok',
+        powerCalibrationRequired: true,
+        resistanceCalibrationRequired: true,
+        userConfigurationRequired: false,
+      },
+    });
+    // status nibble 0x4: user configuration required; byte 7 bits 0-1 = 1: speed too low
+    expect(parseFecMessage(antFrame([0x19, 0, 0, 0, 0, 0, 0x40, 0x31]))).toMatchObject({
+      feedback: { targetPowerLimit: 'speed-too-low', userConfigurationRequired: true, powerCalibrationRequired: false },
+    });
+  });
+
+  it('reads page 71 command status and keeps the echoed bytes', () => {
+    const msg = parseFecMessage(antFrame([0x47, 51, 5, 0, 0xff, 0xe2, 0x4f, 0x50]));
+    expect(msg).toMatchObject({ kind: 'commandStatus', lastCommand: 51, sequence: 5, status: 'pass' });
+    if (msg?.kind !== 'commandStatus') throw new Error('expected page 71');
+    expect(msg.data.getUint16(1, true)).toBe(20450);
+    expect(fecToTrainerData(msg)).toEqual({});
   });
 
   it('treats 0xFFF power and 0xFF cadence as missing', () => {
@@ -33,8 +57,8 @@ describe('parseFecMessage', () => {
   });
 
   it('passes other pages through without data', () => {
-    const msg = parseFecMessage(antFrame([0x47, 0, 0, 0, 0, 0, 0, 0]));
-    expect(msg).toEqual({ kind: 'other', page: 0x47 });
+    const msg = parseFecMessage(antFrame([0x50, 0, 0, 0, 0, 0, 0, 0]));
+    expect(msg).toEqual({ kind: 'other', page: 0x50 });
     expect(fecToTrainerData(msg!)).toEqual({});
   });
 

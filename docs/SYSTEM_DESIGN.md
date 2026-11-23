@@ -171,7 +171,24 @@ trainer power (store, or 0 if > 3 s stale)
 - **Who owns the grade.** During a ride the route sets the grade and the
   Resistance card's manual controls lock. Pause sets a flat road; ending the
   ride switches control to Off.
-- **Not in M3:** saving or exporting the ride (M5), a map and other riders (M4).
+- **Not in M3:** a map and other riders (M4), saving rides to an account (M5).
+
+### .FIT export (pulled forward from M5)
+
+- `record/recording.ts` takes one sample per wall-clock second while riding
+  (position from the route at the rider's distance, elevation, distance,
+  simulated speed, power, cadence, heart rate), plus timer start/stop events
+  for start, pause, resume and end.
+- `record/fitEncoder.ts` writes file_id, timer events interleaved with records,
+  then lap, session and activity. Changes from GlobeRide's encoder: timer time
+  is moving time (GlobeRide writes elapsed time for both); sub_sport is
+  `virtual_activity` (58), as Zwift uses; calories ≈ kJ of work (GlobeRide's
+  `/4184` gives about a quarter of that); the session adds ascent, average/max
+  heart rate and average cadence (zeros excluded); activity has `local_timestamp`.
+- `record/storage.ts` keeps the latest ride in localStorage as compact rows
+  (~60 bytes/s), saved every 30 s, on pause, on end and on `pagehide`.
+- Tests decode the file with an independent reader: header and file CRCs,
+  every message walked, values checked.
 
 ## GlobeRide integration
 
@@ -200,7 +217,7 @@ Tacx running FE-C-only firmware isn't even listed. Plan:
 |---|---|---|
 | **M1** ✓ | Connect trainer + HR, live data, Vercel deploy | A Vortex shows live watts on the deployed site |
 | **M2** ✓ | Trainer control: grade simulation, then ERG | A manual grade slider changes resistance on the Vortex |
-| **M3** | Solo ride on a GPX route | Ride a GPX with elevation profile, speed from physics, auto grade |
+| **M3** ✓ | Solo ride on a GPX route | Ride a GPX with elevation profile, speed from physics, auto grade |
 | M4 | Group room | Two riders in different houses see each other move on one route |
 | M5 | Accounts and saved rides | Ride saved to Supabase, exported .FIT uploads to Strava |
 

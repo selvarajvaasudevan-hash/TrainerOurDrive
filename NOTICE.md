@@ -48,6 +48,8 @@ Used in milestone 3, in files that say so in a header comment:
   fallback, name lookup), rewritten as a text scanner.
 - `src/ride/physics.ts`: the cycling power model and coefficients from
   `src/lib/physics.ts`.
+- `src/record/fitEncoder.ts`: FIT header, CRC and record layout from
+  `src/lib/fitExporter.ts`.
 
 `TrainerData` in `src/ble/types.ts` mirrors GlobeRide's field names and units.
 MIT code may be combined into this AGPL project, but code derived from Auuki

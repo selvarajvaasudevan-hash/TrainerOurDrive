@@ -1,8 +1,16 @@
-import { type ChangeEvent, useMemo, useRef } from 'react';
+import { type ChangeEvent, useMemo, useRef, useState } from 'react';
 import { demoRoute } from '@/route/demoRoute';
 import { MAX_GPX_BYTES, parseGpx } from '@/route/gpx';
 import { type Route, maxGrade } from '@/route/route';
-import { finishRide, loadRoute, pauseRide, setDifficulty, startRide } from '@/ride/rideSession';
+import {
+  downloadLastRide,
+  finishRide,
+  loadRoute,
+  pauseRide,
+  setDifficulty,
+  startRide,
+  wouldReplaceUnsavedRide,
+} from '@/ride/rideSession';
 import type { RideSnapshot } from '@/ride/rideEngine';
 import { useLive } from '@/store/live';
 import { rideInProgress, useRide } from '@/store/ride';
@@ -46,6 +54,8 @@ export function RidePanel() {
           <RideControls ride={ride} />
         </>
       )}
+
+      {!rideInProgress(ride) && <LastRide />}
     </section>
   );
 }
@@ -158,6 +168,58 @@ function DifficultyField() {
   );
 }
 
+function confirmStart(): void {
+  if (
+    wouldReplaceUnsavedRide() &&
+    !window.confirm('Your last ride has not been downloaded, and starting a new one replaces it. Start anyway?')
+  ) {
+    return;
+  }
+  startRide();
+}
+
+function LastRide() {
+  const last = useRide((s) => s.lastRide);
+  const [error, setError] = useState<string | null>(null);
+  if (!last || last.samples === 0) return null;
+
+  const when = new Date(last.startedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const download = () => {
+    setError(null);
+    try {
+      downloadLastRide();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  return (
+    <div className="last-ride">
+      <div>
+        <p className="small">
+          <strong>Last ride:</strong> {last.routeName}, {when}
+        </p>
+        <p className="muted small">
+          {km(last.distance)} km in {formatTime(last.movingMs)}
+          {!last.ended && ' · cut short (the page closed mid-ride)'}
+          {last.downloaded ? ' · downloaded' : ' · not downloaded yet'}
+        </p>
+      </div>
+      <button type="button" className="btn" onClick={download}>
+        Download .FIT
+      </button>
+      {error && (
+        <p className="device-card__error" role="alert">
+          {error}
+        </p>
+      )}
+      <p className="muted small last-ride__hint">
+        Upload it to Strava (Upload activity → File) or Garmin Connect. It shows as a virtual ride on this route.
+      </p>
+    </div>
+  );
+}
+
 function RideControls({ ride }: { ride: RideSnapshot }) {
   const trainer = useLive((s) => s.trainer);
   const connected = trainer.status === 'connected' || trainer.status === 'reconnecting';
@@ -179,12 +241,12 @@ function RideControls({ ride }: { ride: RideSnapshot }) {
           </button>
         )}
         {(ride.status === 'ready' || ride.status === 'paused') && (
-          <button type="button" className="btn" onClick={startRide} disabled={!connected}>
+          <button type="button" className="btn" onClick={confirmStart} disabled={!connected}>
             {ride.status === 'paused' ? 'Resume' : 'Start ride'}
           </button>
         )}
         {ride.status === 'finished' && (
-          <button type="button" className="btn" onClick={startRide} disabled={!connected}>
+          <button type="button" className="btn" onClick={confirmStart} disabled={!connected}>
             Ride again
           </button>
         )}
@@ -203,7 +265,7 @@ function RideControls({ ride }: { ride: RideSnapshot }) {
       {ride.status === 'paused' && <p className="muted small">Paused: the trainer is set to a flat road.</p>}
       {ride.status === 'finished' && (
         <p className="small">
-          Done: {km(ride.distance)} km in {formatTime(ride.movingMs)}. Saving rides arrives with accounts (M5).
+          Done: {km(ride.distance)} km in {formatTime(ride.movingMs)}. Download it below.
         </p>
       )}
     </div>

@@ -2,7 +2,10 @@ import { STALE_AFTER_MS } from '@/config';
 import { setControlMode, setRouteGrade } from '@/ble/devices';
 import { useLive } from '@/store/live';
 import { saveDifficulty, useRide } from '@/store/ride';
-import type { Route } from '@/route/route';
+import { encodeFit, fitFileName } from '@/record/fitEncoder';
+import { type Recording, RideRecorder, summarize } from '@/record/recording';
+import { loadRecording, saveRecording } from '@/record/storage';
+import { type Route, pointAt } from '@/route/route';
 import { physicsParams } from './physics';
 import { RideEngine, type RideSnapshot } from './rideEngine';
 
@@ -22,12 +25,24 @@ let unsubscribe: (() => void) | null = null;
 let lastSentGrade: number | null = null;
 let wakeLock: WakeLockSentinel | null = null;
 
+/** Records the ride in progress; null when not riding. */
+let recorder: RideRecorder | null = null;
+/** The latest ride, in progress or done, kept for download. */
+let lastRecording: Recording | null = loadRecording();
+let samplesSinceSave = 0;
+/** Save the recording to the browser this often while riding, in samples (seconds). */
+const SAVE_EVERY = 30;
+
 const live = () => useLive.getState();
 const ride = () => useRide.getState();
 
+if (lastRecording) ride().setLastRide(summarize(lastRecording));
+
+const fresh = (r: { value: number; at: number } | null, now: number): number | null =>
+  r && now - r.at <= STALE_AFTER_MS ? r.value : null;
+
 function currentPower(now: number): number {
-  const p = live().power;
-  return p && now - p.at <= STALE_AFTER_MS ? p.value : 0;
+  return fresh(live().power, now) ?? 0;
 }
 
 function tick(): void {
@@ -35,9 +50,43 @@ function tick(): void {
   const now = Date.now();
   const before = engine.snapshot.status;
   const snap = engine.tick(now, currentPower(now));
+  if (before === 'riding') record(now, snap);
   publish(snap);
   if (before === 'riding' && snap.status === 'finished') stopRide();
 }
+
+function record(now: number, snap: RideSnapshot): void {
+  if (!recorder || !engine) return;
+  const p = pointAt(engine.route, snap.distance);
+  const s = live();
+  const added = recorder.add(
+    now,
+    {
+      lat: p.lat,
+      lon: p.lon,
+      ele: p.ele,
+      distance: snap.distance,
+      speed: snap.speed,
+      power: currentPower(now),
+      cadence: fresh(s.cadence, now),
+      heartRate: fresh(s.heartRate, now),
+    },
+    { movingMs: snap.movingMs, climbed: snap.climbed },
+  );
+  if (added && ++samplesSinceSave >= SAVE_EVERY) persist();
+}
+
+/** Saves the ride in progress to the browser and updates the summary shown. */
+function persist(): void {
+  if (!recorder) return;
+  samplesSinceSave = 0;
+  lastRecording = recorder.recording;
+  saveRecording(lastRecording);
+  ride().setLastRide(summarize(lastRecording));
+}
+
+// Closing or reloading the tab mid-ride keeps what was recorded.
+if (typeof window !== 'undefined') window.addEventListener('pagehide', persist);
 
 function publish(snap: RideSnapshot): void {
   ride().setRide(snap);
@@ -110,12 +159,28 @@ export function unloadRoute(): void {
   ride().setRoute(null, null);
 }
 
+/**
+ * True when starting a new ride would replace a recorded ride that was never
+ * downloaded (only one ride is kept in the browser).
+ */
+export function wouldReplaceUnsavedRide(): boolean {
+  const status = engine?.snapshot.status;
+  const startsNew = status === 'ready' || status === 'finished';
+  return startsNew && lastRecording !== null && !lastRecording.downloaded && lastRecording.samples.length >= 60;
+}
+
 export function startRide(): void {
   if (!engine) return;
-  if (engine.snapshot.status === 'finished') {
-    engine = newEngine(engine.route);
+  const now = Date.now();
+  const status = engine.snapshot.status;
+  if (status === 'finished') engine = newEngine(engine.route);
+  if (status === 'paused' && recorder) {
+    recorder.resume(now);
+  } else {
+    recorder = new RideRecorder(engine.route.name, now);
+    samplesSinceSave = 0;
   }
-  engine.start(Date.now());
+  engine.start(now);
   lastSentGrade = null;
   startTicking();
   void holdScreenOn();
@@ -127,6 +192,8 @@ export function pauseRide(): void {
   if (!engine) return;
   tick();
   engine.pause();
+  recorder?.pause(Date.now());
+  persist();
   lastSentGrade = 0;
   setRouteGrade(0);
   releaseScreen();
@@ -141,12 +208,33 @@ export function finishRide(): void {
 }
 
 function stopRide(): void {
+  recorder?.finish(Date.now());
+  persist();
+  recorder = null;
   stopTicking();
   releaseScreen();
   lastSentGrade = null;
   // Hand the trainer back: 'off' sets a flat road and stops sending grades.
   setControlMode('off');
   if (engine) ride().setRide(engine.snapshot);
+}
+
+/** Saves the latest ride as a .FIT file. Throws if nothing was recorded. */
+export function downloadLastRide(): void {
+  if (!lastRecording) return;
+  const bytes = encodeFit(lastRecording);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.ant.fit' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fitFileName(lastRecording);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+
+  lastRecording.downloaded = true;
+  saveRecording(lastRecording);
+  ride().setLastRide(summarize(lastRecording));
 }
 
 export function setDifficulty(difficulty: number): void {

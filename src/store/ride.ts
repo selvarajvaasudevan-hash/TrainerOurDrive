@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { RecordingSummary } from '@/record/recording';
 import type { RideSnapshot } from '@/ride/rideEngine';
 import type { Route } from '@/route/route';
 
@@ -29,6 +30,9 @@ interface RideState {
   difficulty: number;
   /** Problem loading a GPX file. */
   routeError: string | null;
+  /** The latest recorded ride kept in this browser, for download. */
+  lastRide: RecordingSummary | null;
+  setLastRide(lastRide: RecordingSummary | null): void;
   setRoute(route: Route | null, ride: RideSnapshot | null): void;
   setRide(ride: RideSnapshot): void;
   setDifficulty(difficulty: number): void;
@@ -40,6 +44,8 @@ export const useRide = create<RideState>()((set) => ({
   ride: null,
   difficulty: loadDifficulty(),
   routeError: null,
+  lastRide: null,
+  setLastRide: (lastRide) => set({ lastRide }),
   setRoute: (route, ride) => set({ route, ride, routeError: null }),
   setRide: (ride) => set({ ride }),
   setDifficulty: (difficulty) => set({ difficulty }),

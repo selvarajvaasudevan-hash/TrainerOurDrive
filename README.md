@@ -116,7 +116,20 @@ npm run preview    # serve the build at http://localhost:4173
 The tile **Trainer speed** is the speed the trainer measures at the wheel; the
 ride's **Speed** is the simulated road speed. Keep the tab open: the ride keeps
 going in a background tab as long as the trainer is sending data, and the screen
-is kept awake while riding. Rides aren't saved yet (that's M5).
+is kept awake while riding.
+
+### Saving the ride (.FIT)
+
+Every ride is recorded once a second: position on the route, elevation,
+distance, simulated speed, power, cadence and heart rate. When it ends, press
+**Download .FIT** under **Last ride** and upload the file to Strava (*Upload
+activity → File*) or Garmin Connect. It shows as a virtual ride on the route's
+map, with elapsed and moving time kept separate (pauses don't count as riding).
+
+The latest ride is also kept in this browser, saved every 30 s while riding,
+so a reload or crash mid-ride doesn't lose it: reopen the page and download it.
+Only one ride is kept; starting a new one asks first if the last wasn't
+downloaded. Saving rides to an account comes with M5.
 
 ## Deploy to Vercel
 
@@ -141,6 +154,7 @@ src/
     devices.ts        App singletons wired to the store
   route/              GPX reader, route geometry (elevation, grade, position by distance), demo route
   ride/               Physics (power → speed), ride engine (no React), ride session (timers, trainer, store)
+  record/             1 Hz ride recorder, .FIT encoder, last-ride storage in the browser
   store/live.ts       Zustand store: readings, device status, control state, packet log
   store/rider.ts      Rider and bike weight, saved in the browser until accounts (M5)
   store/ride.ts       Loaded route, ride progress, trainer difficulty

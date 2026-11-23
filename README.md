@@ -85,7 +85,9 @@ npm run preview    # serve the build at http://localhost:4173
    at most one command per second, always the latest value.
 4. Under the slider, **Sent grade 4.0 %** means the command was written;
    **✓ Trainer confirmed grade 4.0 %** means the trainer acknowledged it (FTMS
-   reply, or FE-C page 71). Some FE-C firmware never sends page 71, so "Sent"
+   reply, or FE-C page 71), and the log shows `confirmed …`. Some FE-C firmware
+   never sends page 71: after three unanswered requests the log says
+   "the trainer doesn't confirm commands" and the app stops asking. "Sent"
    alone is not a failure if the resistance changes.
 5. Pick **ERG**, set 150 W and pedal. Power should settle near the target
    whatever your cadence. On a wheel-on trainer like the Vortex, if a note says

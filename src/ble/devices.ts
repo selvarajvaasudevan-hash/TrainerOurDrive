@@ -21,7 +21,10 @@ const trainer = new TrainerConnection(
     onFeedback: (feedback) => store().setTrainerFeedback(feedback),
     control: {
       onSent: (label) => store().setControl({ sent: { label, at: Date.now() }, error: null }),
-      onConfirmed: (label) => store().setControl({ confirmed: { label, at: Date.now() } }),
+      onConfirmed: (label) => {
+        store().setControl({ confirmed: { label, at: Date.now() } });
+        store().addLog('info', `trainer: confirmed ${label}`);
+      },
       onError: (message) => {
         store().setControl({ error: message });
         store().addLog('error', `trainer: ${message}`);

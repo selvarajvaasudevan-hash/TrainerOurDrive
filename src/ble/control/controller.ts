@@ -25,6 +25,21 @@ export interface TrainerController {
 /** Minimum gap between commands: the trainers we target handle about one per second. */
 export const COMMAND_INTERVAL_MS = 1000;
 
+/**
+ * Identity of what a target makes the trainer do, used to skip re-sending the
+ * command it already has. 'off' is a flat road, the same as grade 0.
+ */
+export function targetKey(target: ControlTarget): string {
+  switch (target.mode) {
+    case 'off':
+      return 'grade:0';
+    case 'grade':
+      return `grade:${target.gradePct}`;
+    case 'erg':
+      return `erg:${target.watts}`;
+  }
+}
+
 export const formatGrade = (pct: number): string => `grade ${pct.toFixed(1)} %`;
 export const formatWatts = (watts: number): string => `ERG ${Math.round(watts)} W`;
 

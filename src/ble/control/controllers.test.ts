@@ -62,6 +62,92 @@ describe('FecController', () => {
     expect(grades[0]!.slice(9, 11)).toEqual([0x14, 0x50]); // 5 % → 20500 = 0x5014
   });
 
+  it('does not resend the target the trainer already has', async () => {
+    const { characteristic, writes } = fakeCharacteristic();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, events());
+    const grades = () => writes.filter((w) => pageOf(w) === 51).map((w) => w.slice(9, 11));
+
+    fec.apply({ mode: 'grade', gradePct: 3 });
+    await vi.advanceTimersByTimeAsync(1000);
+    fec.apply({ mode: 'grade', gradePct: 3 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(grades()).toEqual([[0x4c, 0x4f]]);
+
+    // A real change is still sent.
+    fec.apply({ mode: 'erg', watts: 150 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(writes.filter((w) => pageOf(w) === 49)).toHaveLength(1);
+
+    // Moving away and straight back while the next send waits its turn leaves the trainer as it is.
+    fec.apply({ mode: 'grade', gradePct: 5 });
+    fec.apply({ mode: 'erg', watts: 150 });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(grades()).toEqual([[0x4c, 0x4f]]);
+    expect(writes.filter((w) => pageOf(w) === 49)).toHaveLength(1);
+  });
+
+  it('notices missing confirmations while the slider sends every second', async () => {
+    const { characteristic, writes } = fakeCharacteristic();
+    const ev = events();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, ev);
+
+    for (const g of [1, 2, 3, 4, 5, 6]) {
+      fec.apply({ mode: 'grade', gradePct: g });
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(writes.filter((w) => pageOf(w) === 70)).toHaveLength(3);
+    expect(ev.onLog.mock.calls.filter(([, m]) => String(m).includes("doesn't confirm"))).toHaveLength(1);
+  });
+
+  it('resends a value whose write failed', async () => {
+    let fail = true;
+    const { characteristic, writes } = fakeCharacteristic((bytes) => {
+      if (fail && bytes[4] === 51) throw new Error('GATT error');
+    });
+    const ev = events();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, ev);
+
+    fec.apply({ mode: 'grade', gradePct: 2 });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(ev.onError).toHaveBeenCalled();
+
+    fail = false;
+    writes.length = 0;
+    fec.apply({ mode: 'grade', gradePct: 2 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(writes.map(pageOf)).toEqual([51, 70]);
+  });
+
+  it('stops asking for page 71 after three requests go unanswered, and logs it once', async () => {
+    const { characteristic, writes } = fakeCharacteristic();
+    const ev = events();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, ev);
+
+    for (const g of [1, 2, 3, 4]) {
+      fec.apply({ mode: 'grade', gradePct: g });
+      await vi.advanceTimersByTimeAsync(2500);
+    }
+    expect(writes.filter((w) => pageOf(w) === 70)).toHaveLength(3);
+    expect(writes.filter((w) => pageOf(w) === 51)).toHaveLength(4);
+    const notes = ev.onLog.mock.calls.filter(([, m]) => String(m).includes("doesn't confirm"));
+    expect(notes).toHaveLength(1);
+  });
+
+  it('keeps asking for page 71 while the trainer answers', async () => {
+    const { characteristic, writes } = fakeCharacteristic();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, events());
+    const reply = parseFecMessage(antTestFrame([0x47, 51, 0, 0, 0xff, 0x20, 0x4e, 0x50]));
+    if (reply?.kind !== 'commandStatus') throw new Error('expected page 71');
+
+    for (const g of [1, 2, 3, 4]) {
+      fec.apply({ mode: 'grade', gradePct: g });
+      await vi.advanceTimersByTimeAsync(1000);
+      fec.onCommandStatus(reply);
+      await vi.advanceTimersByTimeAsync(1500);
+    }
+    expect(writes.filter((w) => pageOf(w) === 70)).toHaveLength(4);
+  });
+
   it('puts the trainer back on a flat road on release, and does nothing if it never controlled', async () => {
     const idle = fakeCharacteristic();
     await new FecController(idle.characteristic, { riderKg: 75, bikeKg: 9 }, events()).release(100);
@@ -109,6 +195,24 @@ describe('FtmsController', () => {
     expect(writes).toEqual([[0x00], [0x07], [0x11, 0, 0, 0xc2, 0x01, 40, 51]]);
     expect(ev.onConfirmed).toHaveBeenCalledWith('grade 4.5 %');
     expect(ev.onError).not.toHaveBeenCalled();
+  });
+
+  it('does not resend a confirmed target, but retries one the trainer rejected', async () => {
+    let reject = false;
+    const { ftms, writes } = trainer((op) => (reject && op === 0x11 ? 0x04 : 0x01));
+    ftms.apply({ mode: 'grade', gradePct: 2 });
+    await vi.advanceTimersByTimeAsync(1000);
+    ftms.apply({ mode: 'grade', gradePct: 2 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(writes.filter((w) => w[0] === 0x11)).toHaveLength(1);
+
+    reject = true;
+    ftms.apply({ mode: 'grade', gradePct: 3 });
+    await vi.advanceTimersByTimeAsync(1000);
+    reject = false;
+    ftms.apply({ mode: 'grade', gradePct: 3 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(writes.filter((w) => w[0] === 0x11)).toHaveLength(3);
   });
 
   it('reports a refused control request and sends no target', async () => {

@@ -9,6 +9,7 @@ import {
   errorMessage,
   formatGrade,
   formatWatts,
+  targetKey,
   timeout,
 } from './controller';
 import {
@@ -45,6 +46,8 @@ export class FtmsController implements TrainerController {
   private readonly queue: CommandQueue;
   private hasControl = false;
   private pending: PendingReply | null = null;
+  /** targetKey() of the target last written; null when unknown or the write failed. */
+  private lastKey: string | null = null;
 
   constructor(
     private readonly controlPoint: BluetoothRemoteGATTCharacteristic,
@@ -57,18 +60,24 @@ export class FtmsController implements TrainerController {
   }
 
   apply(target: ControlTarget): void {
+    const key = targetKey(target);
+    // The trainer already has this target: drop anything queued and send nothing.
+    if (this.hasControl && key === this.lastKey) {
+      this.queue.cancel('target');
+      return;
+    }
     if (target.mode === 'off') {
       this.queue.cancel('target');
-      if (this.hasControl) this.queue.push('target', () => this.send(simulationCommand(0), formatGrade(0)));
+      if (this.hasControl) this.queue.push('target', () => this.send(simulationCommand(0), formatGrade(0), key));
       return;
     }
     if (!this.hasControl) this.queue.push('control', () => this.takeControl());
     if (target.mode === 'grade') {
       const { gradePct } = target;
-      this.queue.push('target', () => this.send(simulationCommand(gradePct), formatGrade(gradePct)));
+      this.queue.push('target', () => this.send(simulationCommand(gradePct), formatGrade(gradePct), key));
     } else {
       const { watts } = target;
-      this.queue.push('target', () => this.send(targetPowerCommand(watts), formatWatts(watts)));
+      this.queue.push('target', () => this.send(targetPowerCommand(watts), formatWatts(watts), key));
     }
   }
 
@@ -104,6 +113,7 @@ export class FtmsController implements TrainerController {
   onMachineStatus(view: DataView): void {
     if (view.byteLength < 1 || view.getUint8(0) !== FTMS_STATUS_CONTROL_LOST) return;
     this.hasControl = false;
+    this.lastKey = null;
     this.events.onError('Another app took control of the trainer. Change the grade or target to take it back.');
   }
 
@@ -118,15 +128,24 @@ export class FtmsController implements TrainerController {
     this.events.onLog('info', 'took control of the trainer');
   }
 
-  private async send(bytes: Bytes, label: string): Promise<void> {
+  private async send(bytes: Bytes, label: string, key: string): Promise<void> {
     // If the handshake failed its error is already shown; don't pile on.
     if (!this.hasControl) return;
+    // Set before writing, so a repeat of the value in flight is skipped too.
+    this.lastKey = key;
     this.events.onSent(label);
-    const result = await this.command(bytes);
+    let result: number;
+    try {
+      result = await this.command(bytes);
+    } catch (err) {
+      this.lastKey = null;
+      throw err;
+    }
     if (result === FTMS_RESULT.success) {
       this.events.onConfirmed(label);
       return;
     }
+    this.lastKey = null;
     if (result === FTMS_RESULT.notPermitted) this.hasControl = false;
     throw new Error(describeFtmsResult(bytes[0], result));
   }

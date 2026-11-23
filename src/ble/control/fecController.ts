@@ -10,6 +10,7 @@ import {
   errorMessage,
   formatGrade,
   formatWatts,
+  targetKey,
   timeout,
 } from './controller';
 import {
@@ -22,6 +23,11 @@ import {
 } from './fecCommands';
 
 type CommandStatusMessage = Extract<FecMessage, { kind: 'commandStatus' }>;
+
+/** How long to wait for page 71 after asking with page 70. */
+const STATUS_REPLY_TIMEOUT_MS = 2000;
+/** Stop asking for page 71 after this many requests in a row go unanswered. */
+const MAX_UNANSWERED_STATUS_REQUESTS = 3;
 
 /**
  * Tacx FE-C over BLE control. Commands go to fec3 as ANT frames; replies come
@@ -37,6 +43,12 @@ export class FecController implements TrainerController {
   private riderSent = false;
   /** True once a grade or ERG command has been sent on this connection. */
   private controlling = false;
+  /** targetKey() of the target last written; null when none yet or the write failed. */
+  private lastKey: string | null = null;
+  /** False once the trainer has shown it doesn't answer page 70. */
+  private askForStatus = true;
+  private unansweredStatusRequests = 0;
+  private statusTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly fec3: BluetoothRemoteGATTCharacteristic,
@@ -50,18 +62,24 @@ export class FecController implements TrainerController {
   }
 
   apply(target: ControlTarget): void {
+    const key = targetKey(target);
+    // The trainer already has this target: drop anything queued and send nothing.
+    if (key === this.lastKey) {
+      this.queue.cancel('target');
+      return;
+    }
     if (target.mode === 'off') {
       this.queue.cancel('target');
-      if (this.controlling) this.queue.push('target', () => this.send(trackResistancePage(0), formatGrade(0)));
+      if (this.controlling) this.queue.push('target', () => this.send(trackResistancePage(0), formatGrade(0), key));
       return;
     }
     if (!this.riderSent) this.queue.push('rider', () => this.sendRider());
     if (target.mode === 'grade') {
       const { gradePct } = target;
-      this.queue.push('target', () => this.send(trackResistancePage(gradePct), formatGrade(gradePct)));
+      this.queue.push('target', () => this.send(trackResistancePage(gradePct), formatGrade(gradePct), key));
     } else {
       const { watts } = target;
-      this.queue.push('target', () => this.send(targetPowerPage(watts), formatWatts(watts)));
+      this.queue.push('target', () => this.send(targetPowerPage(watts), formatWatts(watts), key));
     }
   }
 
@@ -79,10 +97,13 @@ export class FecController implements TrainerController {
 
   dispose(): void {
     this.queue.dispose();
+    this.clearStatusTimer();
   }
 
   /** Page 71 from fec2: the trainer's answer to our page 70 request. */
   onCommandStatus(msg: CommandStatusMessage): void {
+    this.clearStatusTimer();
+    this.unansweredStatusRequests = 0;
     const label = describeCommand(msg);
     switch (msg.status) {
       case 'pass':
@@ -104,13 +125,52 @@ export class FecController implements TrainerController {
     this.riderSent = true;
   }
 
-  private async send(page: Bytes, label: string): Promise<void> {
-    await this.write(page, label);
+  private async send(page: Bytes, label: string, key: string): Promise<void> {
+    // Set before writing, so a repeat of the value in flight is skipped too.
+    this.lastKey = key;
+    try {
+      await this.write(page, label);
+    } catch (err) {
+      this.lastKey = null;
+      throw err;
+    }
     this.controlling = true;
     this.events.onSent(label);
-    // Ask for page 71 so we learn whether it was accepted. Not every firmware
-    // answers; the command still works without the confirmation.
+    if (this.askForStatus) await this.requestStatus();
+  }
+
+  /**
+   * Asks for page 71 so we learn whether the command was accepted. Some
+   * firmware never answers; the command still works, so after a few silent
+   * requests we log that once and stop asking.
+   */
+  private async requestStatus(): Promise<void> {
+    // A request still waiting got no reply in the second since it was sent.
+    if (this.statusTimer) {
+      this.clearStatusTimer();
+      this.noteUnanswered();
+      if (!this.askForStatus) return;
+    }
     await writeCharacteristic(this.fec3, antFrame(requestCommandStatusPage()));
+    this.statusTimer = setTimeout(() => {
+      this.statusTimer = null;
+      this.noteUnanswered();
+    }, STATUS_REPLY_TIMEOUT_MS);
+  }
+
+  private noteUnanswered(): void {
+    this.unansweredStatusRequests += 1;
+    if (this.unansweredStatusRequests < MAX_UNANSWERED_STATUS_REQUESTS || !this.askForStatus) return;
+    this.askForStatus = false;
+    this.events.onLog(
+      'info',
+      "the trainer doesn't confirm commands (no reply to page 70); commands still apply, so confirmations are off for this connection",
+    );
+  }
+
+  private clearStatusTimer(): void {
+    if (this.statusTimer) clearTimeout(this.statusTimer);
+    this.statusTimer = null;
   }
 
   private async write(page: Bytes, label: string): Promise<void> {

@@ -109,7 +109,10 @@ interface StepperProps {
 }
 
 function Stepper({ label, unit, value, digits, min, max, step, nudge, disabled, onChange }: StepperProps) {
-  const set = (v: number) => onChange(clamp(Math.round(v / step) * step, min, max));
+  const set = (v: number) => {
+    const next = clamp(Math.round(v / step) * step, min, max);
+    if (next !== value) onChange(next);
+  };
   return (
     <div className="stepper">
       <div className="stepper__value" aria-live="polite">

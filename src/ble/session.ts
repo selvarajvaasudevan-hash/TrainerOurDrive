@@ -14,7 +14,15 @@ export interface SessionHooks {
 /** Back-off between reconnect attempts after an unexpected drop. ~15 s in total. */
 const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000];
 
+/**
+ * Pause before the one quiet retry of a first connection. Tacx wheel-on
+ * trainers often drop the very first GATT connection and accept the next.
+ */
+const FIRST_CONNECT_RETRY_DELAY_MS = 1500;
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+const errorText = (err: unknown): string => (err instanceof Error ? err.message || err.name : String(err));
 
 /**
  * One BLE device: chooser → GATT connect → setup, plus automatic reconnect when
@@ -28,6 +36,8 @@ export class BleSession {
   private connection: AbortController | null = null;
   private closing = false;
   private reconnecting = false;
+  /** True while open() makes its first connection; drops then are open()'s to handle. */
+  private opening = false;
 
   constructor(private readonly hooks: SessionHooks) {}
 
@@ -48,12 +58,27 @@ export class BleSession {
     this.hooks.onStatus('connecting');
     this.hooks.onLog('info', `selected "${device.name ?? 'unnamed device'}"`);
 
+    // Drops during the first connection are a failed attempt, not a ride
+    // interruption, so they must not start the reconnect loop.
+    this.opening = true;
     try {
-      await this.establish();
+      try {
+        await this.establish();
+      } catch (first) {
+        if (this.closing) throw first;
+        this.hooks.onLog('info', `first connection attempt failed (${errorText(first)}), retrying once`);
+        this.connection?.abort();
+        if (device.gatt?.connected) device.gatt.disconnect();
+        await sleep(FIRST_CONNECT_RETRY_DELAY_MS);
+        if (this.closing || this.device !== device) throw first;
+        await this.establish();
+      }
     } catch (err) {
+      this.opening = false;
       await this.close();
       throw err;
     }
+    this.opening = false;
   }
 
   async close(): Promise<void> {
@@ -83,6 +108,7 @@ export class BleSession {
   }
 
   private onGattDisconnected = (): void => {
+    if (this.opening) return;
     void this.reconnect();
   };
 

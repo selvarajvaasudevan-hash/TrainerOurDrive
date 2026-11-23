@@ -51,6 +51,24 @@ describe('FecController', () => {
     expect(ev.onError).toHaveBeenCalledWith(expect.stringContaining('ERG 250 W'));
   });
 
+  it('handles a repeated page 71 reply once, but a new reply with the next sequence number again', () => {
+    const { characteristic } = fakeCharacteristic();
+    const ev = events();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, ev);
+    const status = (sequence: number, grade: number[]) => {
+      const msg = parseFecMessage(antTestFrame([0x47, 51, sequence, 0, 0xff, ...grade, 0x50]));
+      if (msg?.kind !== 'commandStatus') throw new Error('expected page 71');
+      return msg;
+    };
+
+    fec.onCommandStatus(status(7, [0x20, 0x4e]));
+    fec.onCommandStatus(status(7, [0x20, 0x4e]));
+    expect(ev.onConfirmed).toHaveBeenCalledTimes(1);
+
+    fec.onCommandStatus(status(8, [0x20, 0x4e]));
+    expect(ev.onConfirmed).toHaveBeenCalledTimes(2);
+  });
+
   it('sends only the newest grade while the slider moves', async () => {
     const { characteristic, writes } = fakeCharacteristic();
     const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, events());

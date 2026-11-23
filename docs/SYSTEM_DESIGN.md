@@ -102,6 +102,24 @@ UI (ControlCard) → devices.ts → TrainerConnection.setTarget()
   took control. The app says so, and the next change requests control again.
 - **ERG on a wheel-on trainer.** The Vortex can't hold a target at low wheel
   speed. FE-C page 25 reports "speed too low/high", and the UI tells the rider to shift.
+- **First connection.** Tacx wheel-on trainers often drop the very first GATT
+  connection. `BleSession.open()` retries once after 1.5 s and ignores drops
+  until then, so the reconnect loop only covers drops during a ride.
+
+### Observed on a Tacx Vortex (FE-C, firmware 3.1.22)
+
+- Answers page 70 with page 71, but sends each reply twice. Repeats with the
+  same sequence number and content are ignored.
+- Page 25 reports status `2` (resistance calibration required) on every
+  packet, even right after a spin-down in the Tacx Training app. Grade and ERG
+  are accepted and confirmed regardless.
+
+### Planned: in-app calibration (separate feature, after M2)
+
+Run the spin-down from this app over FE-C, so the calibration matches the
+connection that uses it: page 1 calibration request, page 2 calibration in
+progress (target speed, "speed up / coast" prompts), page 1 response with the
+result. To design once the ERG behaviour on the Vortex is confirmed.
 
 ### Data contract
 

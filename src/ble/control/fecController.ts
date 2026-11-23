@@ -49,6 +49,8 @@ export class FecController implements TrainerController {
   private askForStatus = true;
   private unansweredStatusRequests = 0;
   private statusTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Identity of the last page 71 handled; the Vortex sends each reply twice. */
+  private lastStatusKey: string | null = null;
 
   constructor(
     private readonly fec3: BluetoothRemoteGATTCharacteristic,
@@ -102,6 +104,12 @@ export class FecController implements TrainerController {
 
   /** Page 71 from fec2: the trainer's answer to our page 70 request. */
   onCommandStatus(msg: CommandStatusMessage): void {
+    // A repeat of the reply just handled (same sequence number, command, result
+    // and echoed value) is the same answer again, not a new confirmation.
+    const key = `${msg.sequence}:${msg.lastCommand}:${msg.status}:${toHex(msg.data)}`;
+    if (key === this.lastStatusKey) return;
+    this.lastStatusKey = key;
+
     this.clearStatusTimer();
     this.unansweredStatusRequests = 0;
     const label = describeCommand(msg);

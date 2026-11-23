@@ -4,6 +4,7 @@ import { Diagnostics } from '@/components/Diagnostics';
 import { Footer } from '@/components/Footer';
 import { HeartRateCard } from '@/components/HeartRateCard';
 import { LiveTiles } from '@/components/LiveTiles';
+import { RidePanel } from '@/components/RidePanel';
 import { SupportBanner } from '@/components/SupportBanner';
 import { TrainerCard } from '@/components/TrainerCard';
 
@@ -12,7 +13,7 @@ export function App() {
     <div className="app">
       <header className="app-header">
         <h1>TrainerOurDrive</h1>
-        <p className="muted">Milestone 2: control your trainer with a grade or an ERG target</p>
+        <p className="muted">Milestone 3: ride a GPX route with the trainer following the grade</p>
       </header>
 
       <SupportBanner />
@@ -22,6 +23,7 @@ export function App() {
         <HeartRateCard />
       </section>
 
+      <RidePanel />
       <ControlCard />
       <LiveTiles />
       <Checklist />

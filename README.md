@@ -3,10 +3,12 @@
 A browser-based smart trainer app for riding with friends. No installs: open a
 link in Chrome or Edge and connect the trainer over Bluetooth.
 
-**Status: milestone 2.** Connect a trainer and a heart rate strap and see live
+**Status: milestone 3.** Connect a trainer and a heart rate strap and see live
 power, cadence, speed and heart rate. Set the trainer's resistance with a
-simulated grade or an ERG power target, over FTMS or Tacx FE-C. Connecting
-alone stays read-only: the app only writes to the trainer once you pick Grade or ERG.
+simulated grade or an ERG power target, over FTMS or Tacx FE-C, or ride a GPX
+route: your power moves you along it and the trainer follows the gradient.
+Connecting alone stays read-only: the app only writes to the trainer once you
+pick Grade or ERG, or start a ride.
 
 See [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md) for the architecture and roadmap.
 
@@ -95,6 +97,27 @@ npm run preview    # serve the build at http://localhost:4173
 6. **Off** or **Disconnect** put the trainer back on a flat road (0 %) first.
 7. Every command appears in **Diagnostics → Log** as hex (`tx page 51 …` for FE-C, `tx grade …` for FTMS).
 
+## Riding a route
+
+1. Connect the trainer. Check your weight in the **Resistance** card: it sets
+   how fast you climb, and FE-C trainers use it too.
+2. In **Route ride**, press **Load GPX file** (export a GPX of any ride or route
+   from Strava, Komoot, RideWithGPS or Garmin Connect) or **Demo route** (4.5 km
+   with a 1.4 km climb of 3–6 %).
+3. Set **Trainer difficulty**. At 50 % (the default, like Zwift) a 10 % climb
+   feels like 5 % on the trainer. Your speed always uses the real grade.
+4. Press **Start ride** and pedal. Speed comes from your power, weight and the
+   gradient, with momentum: you carry speed over a crest and freewheel downhill.
+   The trainer gets the grade about a second ahead of you, since it takes a
+   moment to change resistance.
+5. **Pause** stops the clock and sets the trainer flat. **End ride**, or reaching
+   the end of the route, hands the trainer back to the Resistance card.
+
+The tile **Trainer speed** is the speed the trainer measures at the wheel; the
+ride's **Speed** is the simulated road speed. Keep the tab open: the ride keeps
+going in a background tab as long as the trainer is sending data, and the screen
+is kept awake while riding. Rides aren't saved yet (that's M5).
+
 ## Deploy to Vercel
 
 1. Push this repository to a **public** GitHub repo.
@@ -116,12 +139,16 @@ src/
     trainer.ts        Trainer connection: picks one protocol, subscribes, controls
     heartRateMonitor.ts
     devices.ts        App singletons wired to the store
+  route/              GPX reader, route geometry (elevation, grade, position by distance), demo route
+  ride/               Physics (power → speed), ride engine (no React), ride session (timers, trainer, store)
   store/live.ts       Zustand store: readings, device status, control state, packet log
   store/rider.ts      Rider and bike weight, saved in the browser until accounts (M5)
+  store/ride.ts       Loaded route, ride progress, trainer difficulty
   components/         React UI
 ```
 
 ## License
 
 GNU AGPL v3.0. The Bluetooth layer is adapted from
-[Auuki](https://github.com/dvmarinoff/Auuki). See [NOTICE.md](NOTICE.md).
+[Auuki](https://github.com/dvmarinoff/Auuki) (AGPL-3.0); the route and physics
+code from [GlobeRide](https://github.com/masonwyatt23/globeride) (MIT). See [NOTICE.md](NOTICE.md).

@@ -332,6 +332,99 @@ input[type='range'] {
   margin: 0;
 }
 
+/* Route ride */
+.ride-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.ride-panel p {
+  margin: 0;
+}
+
+.ride-picker,
+.ride-controls,
+.route-summary {
+  display: grid;
+  gap: 8px;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.profile__plot {
+  position: relative;
+  height: 160px;
+  background: var(--surface-2);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.profile__plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.profile__area {
+  fill: var(--border);
+}
+
+.profile__area--done {
+  fill: var(--accent);
+  opacity: 0.45;
+}
+
+.profile__line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+.profile__marker {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+
+.profile__axis {
+  position: absolute;
+  left: 8px;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.profile__axis--top {
+  top: 4px;
+}
+
+.profile__axis--bottom {
+  bottom: 4px;
+}
+
+.profile__scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.ride-tiles {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+
+.tile--small .tile__value {
+  font-size: 1.6rem;
+}
+
 /* Live tiles */
 .tiles {
   display: grid;

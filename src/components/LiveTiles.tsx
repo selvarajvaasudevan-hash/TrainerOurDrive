@@ -40,7 +40,7 @@ export function LiveTiles() {
       <Tile label="Power" unit="W" value={fresh(power, now)} primary />
       <Tile label="Power 3s" unit="W" value={fresh(power3s, now)} />
       <Tile label="Cadence" unit="rpm" value={fresh(cadence, now)} />
-      <Tile label="Speed" unit="km/h" value={speedMps === null ? null : speedMps * 3.6} digits={1} />
+      <Tile label="Trainer speed" unit="km/h" value={speedMps === null ? null : speedMps * 3.6} digits={1} />
       <Tile label="Heart rate" unit="bpm" value={fresh(heartRate, now)} />
       <Tile label="Trainer data" unit="msg/s" value={fresh(packetRate, now)} digits={1} />
     </section>

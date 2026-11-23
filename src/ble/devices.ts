@@ -75,6 +75,9 @@ function updateControl(patch: Partial<Pick<ControlState, 'mode' | 'gradePct' | '
   trainer.setTarget(targetOf(store().control));
 }
 
+/** Used by a route ride: switches to grade mode and sets the grade in one step. */
+export const setRouteGrade = (gradePct: number): void => updateControl({ mode: 'grade', gradePct });
+
 export const setControlMode = (mode: ControlMode): void => updateControl({ mode });
 export const setGrade = (gradePct: number): void => updateControl({ gradePct });
 export const setErgWatts = (ergWatts: number): void => updateControl({ ergWatts });

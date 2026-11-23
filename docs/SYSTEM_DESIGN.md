@@ -133,13 +133,53 @@ result. To design once the ERG behaviour on the Vortex is confirmed.
 `speed` in m/s, `power` in W, `cadence` in rpm, `heartRate` in bpm, `distance` in m.
 GlobeRide's ride loop can consume our BLE layer without an adapter.
 
-## GlobeRide integration (later)
+## Route ride (milestone 3)
+
+```
+GPX file ──► route/gpx.ts ──► Route {points with cumulative distance, ascent, min/max}
+                                   │
+trainer power (store, or 0 if > 3 s stale)
+   │                               ▼
+   └──► ride/rideEngine.ts   every tick, in 0.1 s steps:
+          grade under rider (40 m window)  → physics: speed += (drive − gravity − rolling − aero) / mass · dt
+          distance += speed · dt, climbed, energy, moving time
+          trainer grade = grade 1 s ahead × difficulty, rounded to 0.1 %
+                                   │
+        ride/rideSession.ts ──► devices.setRouteGrade() ──► CommandQueue (≤ 1/s, repeats skipped)
+                                   │
+        store/ride.ts ──► RidePanel: elevation profile (SVG), tiles, difficulty, Start/Pause/End
+```
+
+- **Taken from GlobeRide (MIT):** route building, distance interpolation, the
+  40 m grade window and its ±25 % clamp, the Martin et al. power model and
+  coefficients (Crr 0.004, CdA 0.32, ρ 1.225, η 0.97).
+- **Changed from GlobeRide:**
+  - **Inertia.** GlobeRide sets speed to the steady-state speed for the current
+    power each frame, so speed snaps. Here speed changes by force / mass, so you
+    carry speed over a crest and freewheel on descents.
+  - **Elevation 0 is valid.** GlobeRide treats `ele = 0` as missing, which breaks
+    sea-level routes. Missing elevation is interpolated between neighbours.
+  - **No DOMParser.** The GPX reader is a text scanner, so it runs in tests.
+  - **Fixed time step.** GlobeRide smooths grade per animation frame, so the
+    smoothing depends on frame rate. Here the 40 m window does the smoothing.
+- **Trainer difficulty** (default 50 %, saved in the browser) scales only the
+  grade sent to the trainer. Speed uses the real grade.
+- **Look-ahead.** The trainer gets the grade 1 s ahead, to cover its response time.
+- **Background tabs.** Chrome throttles timers in hidden tabs, so every trainer
+  power reading also ticks the engine (Bluetooth events keep coming). Gaps over
+  2 s are skipped, not simulated. A Screen Wake Lock is held while riding.
+- **Who owns the grade.** During a ride the route sets the grade and the
+  Resistance card's manual controls lock. Pause sets a flat road; ending the
+  ride switches control to Off.
+- **Not in M3:** saving or exporting the ride (M5), a map and other riders (M4).
+
+## GlobeRide integration
 
 GlobeRide (MIT) only supports FTMS: its chooser filters on the FTMS service, so a
 Tacx running FE-C-only firmware isn't even listed. Plan:
 
 1. Bring GlobeRide's GPX parsing, physics and gradient code into this repo. Keep
-   the MIT notices.
+   the MIT notices. **Done in M3** (see above and NOTICE.md).
 2. Replace GlobeRide's `lib/ftms.ts` connection with our `ble/` layer, so FE-C trainers work.
 3. Integration goes one way only. Our Auuki-derived code is AGPL and cannot be
    contributed back to GlobeRide under MIT.
@@ -160,7 +200,7 @@ Tacx running FE-C-only firmware isn't even listed. Plan:
 |---|---|---|
 | **M1** ✓ | Connect trainer + HR, live data, Vercel deploy | A Vortex shows live watts on the deployed site |
 | **M2** ✓ | Trainer control: grade simulation, then ERG | A manual grade slider changes resistance on the Vortex |
-| M3 | Solo ride on a GPX route | Ride a GPX with elevation profile, speed from physics, auto grade |
+| **M3** | Solo ride on a GPX route | Ride a GPX with elevation profile, speed from physics, auto grade |
 | M4 | Group room | Two riders in different houses see each other move on one route |
 | M5 | Accounts and saved rides | Ride saved to Supabase, exported .FIT uploads to Strava |
 

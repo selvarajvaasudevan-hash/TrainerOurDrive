@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { setControlMode, setErgWatts, setGrade, setRiderWeights } from '@/ble/devices';
 import type { ControlMode, TrainerFeedback } from '@/ble/types';
 import { type ControlState, type TrainerSlot, useLive } from '@/store/live';
+import { rideInProgress, useRide } from '@/store/ride';
 import { RIDER_LIMITS, isValidRider } from '@/store/rider';
 
 const GRADE = { min: -10, max: 20, step: 0.5, nudge: 0.5 };
@@ -19,9 +20,12 @@ export function ControlCard() {
   const trainer = useLive((s) => s.trainer);
   const control = useLive((s) => s.control);
 
+  const routeOwnsGrade = useRide((s) => rideInProgress(s.ride));
+
   const connected = trainer.status === 'connected' || trainer.status === 'reconnecting';
   const caps = trainer.control;
   const usable = connected && caps !== null;
+  const manual = usable && !routeOwnsGrade;
 
   return (
     <section className="card control-card" aria-labelledby="control-title">
@@ -30,6 +34,9 @@ export function ControlCard() {
         {usable && control.mode !== 'off' && <span className="status status--connected">In control</span>}
       </div>
 
+      {routeOwnsGrade && (
+        <p className="muted small">The route controls the grade during a ride. End the ride to use these.</p>
+      )}
       {!connected && <p className="muted small">Connect the trainer to change its resistance.</p>}
       {connected && caps === null && (
         <p className="muted small">
@@ -47,8 +54,8 @@ export function ControlCard() {
               type="button"
               className="segmented__btn"
               aria-pressed={control.mode === m.value}
-              disabled={!usable || !supported}
-              title={usable && !supported ? `This trainer doesn't support ${m.label}` : undefined}
+              disabled={!manual || !supported}
+              title={manual && !supported ? `This trainer doesn't support ${m.label}` : undefined}
               onClick={() => setControlMode(m.value)}
             >
               {m.label}
@@ -70,7 +77,7 @@ export function ControlCard() {
           value={control.gradePct}
           digits={1}
           {...GRADE}
-          disabled={!usable}
+          disabled={!manual}
           onChange={setGrade}
         />
       )}
@@ -82,7 +89,7 @@ export function ControlCard() {
           value={control.ergWatts}
           digits={0}
           {...ERG}
-          disabled={!usable}
+          disabled={!manual}
           onChange={setErgWatts}
         />
       )}

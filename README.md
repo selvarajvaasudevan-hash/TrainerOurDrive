@@ -110,7 +110,13 @@ npm run preview    # serve the build at http://localhost:4173
    gradient, with momentum: you carry speed over a crest and freewheel downhill.
    The trainer gets the grade about a second ahead of you, since it takes a
    moment to change resistance.
-5. **Pause** stops the clock and sets the trainer flat. **End ride**, or reaching
+5. The **full-screen ride view** opens when the ride starts: the map fills the
+   screen with your numbers on top, the room's riders on the right and the
+   elevation strip at the bottom. **Esc** or **Exit** goes back to the page;
+   **⤢ Full screen** reopens it. (A group start from the host's countdown fills
+   the browser window but can't hide the tabs, since browsers only allow real
+   full screen after a click.)
+6. **Pause** stops the clock and sets the trainer flat. **End ride**, or reaching
    the end of the route, hands the trainer back to the Resistance card.
 
 The tile **Trainer speed** is the speed the trainer measures at the wheel; the

@@ -8,6 +8,7 @@ import { loadRecording, saveRecording } from '@/record/storage';
 import { type Route, pointAt } from '@/route/route';
 import { physicsParams } from './physics';
 import { RideEngine, type RideSnapshot } from './rideEngine';
+import { closeRideView, openRideView } from './rideView';
 
 /**
  * Wires one RideEngine to the app: rider power from the live store, the
@@ -188,6 +189,7 @@ export function startRide(): void {
     samplesSinceSave = 0;
   }
   engine.start(now);
+  openRideView();
   lastSentGrade = null;
   startTicking();
   void holdScreenOn();
@@ -218,6 +220,8 @@ function stopRide(): void {
   recorder?.finish(Date.now());
   persist();
   recorder = null;
+  // Back to the page, where the finished ride can be downloaded.
+  closeRideView();
   stopTicking();
   releaseScreen();
   lastSentGrade = null;

@@ -17,6 +17,10 @@ interface Props {
   /** Follow my position while riding. */
   riding: boolean;
   others: MapRider[];
+  /** Fill the parent instead of the fixed card height. */
+  full?: boolean;
+  /** Zoom in to at least this level when following me. */
+  followZoom?: number;
 }
 
 type L = typeof Leaflet;
@@ -33,7 +37,7 @@ function label(text: string): HTMLElement {
  * other riders in the room. Leaflet is loaded on first render because it
  * needs a browser `window` and isn't needed until a route is shown.
  */
-export function RouteMap({ route, distance, riding, others }: Props) {
+export function RouteMap({ route, distance, riding, others, full = false, followZoom }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const lib = useRef<L | null>(null);
   const map = useRef<Leaflet.Map | null>(null);
@@ -43,6 +47,8 @@ export function RouteMap({ route, distance, riding, others }: Props) {
   const [ready, setReady] = useState(false);
   const [follow, setFollow] = useState(true);
   const [failed, setFailed] = useState(false);
+  /** Whether followZoom has been applied since following last began. */
+  const zoomedForFollow = useRef(false);
 
   // Create the map once.
   useEffect(() => {
@@ -52,7 +58,13 @@ export function RouteMap({ route, distance, riding, others }: Props) {
         const leaflet = (mod.default ?? mod) as L;
         if (cancelled || !el.current) return;
         lib.current = leaflet;
-        const m = leaflet.map(el.current, { zoomControl: true, attributionControl: true });
+        const m = leaflet.map(el.current, { zoomControl: false, attributionControl: true });
+        // Top-left is where the full-screen view puts its numbers.
+        leaflet.control.zoom({ position: full ? 'bottomright' : 'topleft' }).addTo(m);
+        // Leaflet doesn't notice its box changing size (e.g. entering full screen).
+        const resize = new ResizeObserver(() => m.invalidateSize());
+        resize.observe(el.current);
+        m.on('unload', () => resize.disconnect());
         leaflet
           .tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
@@ -60,7 +72,10 @@ export function RouteMap({ route, distance, riding, others }: Props) {
           })
           .addTo(m);
         // Dragging the map means "let me look around": stop following until asked.
-        m.on('dragstart', () => setFollow(false));
+        m.on('dragstart', () => {
+          setFollow(false);
+          zoomedForFollow.current = false;
+        });
         map.current = m;
         setReady(true);
       })
@@ -107,8 +122,16 @@ export function RouteMap({ route, distance, riding, others }: Props) {
       me.current.setLatLng([p.lat, p.lon]);
     }
     me.current.bringToFront();
-    if (riding && follow) m.panTo([p.lat, p.lon], { animate: true, duration: 0.25 });
-  }, [ready, route, distance, riding, follow]);
+    if (riding && follow) {
+      // Zoom in once when following starts; after that only pan, so the rider's own zooming sticks.
+      if (followZoom !== undefined && !zoomedForFollow.current) {
+        zoomedForFollow.current = true;
+        m.setView([p.lat, p.lon], Math.max(m.getZoom(), followZoom), { animate: false });
+      } else {
+        m.panTo([p.lat, p.lon], { animate: true, duration: 0.25 });
+      }
+    }
+  }, [ready, route, distance, riding, follow, followZoom]);
 
   // Move the other riders; add newcomers, drop leavers.
   useEffect(() => {
@@ -144,7 +167,7 @@ export function RouteMap({ route, distance, riding, others }: Props) {
   if (failed) return <p className="muted small">The map couldn't load. The ride works without it.</p>;
 
   return (
-    <div className="route-map">
+    <div className={full ? 'route-map route-map--full' : 'route-map'}>
       <div ref={el} className="route-map__canvas" role="region" aria-label="Route map" />
       {riding && !follow && (
         <button type="button" className="btn btn--secondary route-map__follow" onClick={() => setFollow(true)}>

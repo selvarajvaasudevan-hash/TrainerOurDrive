@@ -14,24 +14,13 @@ import {
 import type { RideSnapshot } from '@/ride/rideEngine';
 import { useLive } from '@/store/live';
 import { rideInProgress, useRide } from '@/store/ride';
-import { useNow } from '@/hooks/useNow';
-import { isStale } from '@/room/peers';
+import { useOtherRiders } from '@/hooks/useOtherRiders';
+import { openRideView } from '@/ride/rideView';
 import { useRoom } from '@/store/room';
 import { ElevationProfile } from './ElevationProfile';
-import { type MapRider, RouteMap } from './RouteMap';
+import { RouteMap } from './RouteMap';
 
-/** Other riders in the room, for the map and profile. Staleness is re-checked every second. */
-function useOtherRiders(): MapRider[] {
-  const peers = useRoom((s) => s.peers);
-  const now = useNow(1000);
-  return useMemo(
-    () =>
-      Object.values(peers).map((p) => ({ id: p.id, name: p.name, distance: p.distance, stale: isStale(p, now) })),
-    [peers, now],
-  );
-}
-
-function formatTime(ms: number): string {
+export function formatTime(ms: number): string {
   const s = Math.floor(ms / 1000);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -47,6 +36,8 @@ export function RidePanel() {
   const routeError = useRide((s) => s.routeError);
   const inRoom = useRoom((s) => s.status !== 'idle');
   const others = useOtherRiders();
+  // One Leaflet map at a time: the full-screen view has its own.
+  const viewOpen = useRide((s) => s.viewOpen);
 
   return (
     <section className="card ride-panel" aria-labelledby="ride-title">
@@ -69,7 +60,9 @@ export function RidePanel() {
       {route && ride && (
         <>
           <RouteSummary route={route} />
-          <RouteMap route={route} distance={ride.distance} riding={ride.status === 'riding'} others={others} />
+          {!viewOpen && (
+            <RouteMap route={route} distance={ride.distance} riding={ride.status === 'riding'} others={others} />
+          )}
           <ElevationProfile route={route} distance={ride.distance} others={others} />
           <RideTiles route={route} ride={ride} />
           <DifficultyField />
@@ -190,7 +183,7 @@ function DifficultyField() {
   );
 }
 
-function confirmStart(): void {
+export function confirmStart(): void {
   if (
     wouldReplaceUnsavedRide() &&
     !window.confirm('Your last ride has not been downloaded, and starting a new one replaces it. Start anyway?')
@@ -260,6 +253,11 @@ function RideControls({ ride }: { ride: RideSnapshot }) {
         {ride.status === 'riding' && (
           <button type="button" className="btn" onClick={pauseRide}>
             Pause
+          </button>
+        )}
+        {ride.status !== 'finished' && (
+          <button type="button" className="btn btn--secondary" onClick={openRideView}>
+            ⤢ Full screen
           </button>
         )}
         {(ride.status === 'ready' || ride.status === 'paused') && (

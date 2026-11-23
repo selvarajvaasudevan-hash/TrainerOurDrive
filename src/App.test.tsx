@@ -2,6 +2,7 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { App } from './App';
 import { ElevationProfile } from './components/ElevationProfile';
+import { RideView, RideViewLayout } from './components/RideView';
 import { loadRoute } from './ride/rideSession';
 import { demoRoute } from './route/demoRoute';
 import { useRide } from './store/ride';
@@ -21,6 +22,21 @@ describe('App', () => {
     const { route, ride } = useRide.getState();
     expect(route?.name).toBe('Demo: valley climb');
     expect(ride).toMatchObject({ status: 'ready', distance: 0 });
+  });
+
+  it('shows the full-screen ride view only when opened, with your numbers and the ride controls', () => {
+    expect(renderToString(<RideView />)).toBe('');
+
+    loadRoute(demoRoute());
+    const { route, ride } = useRide.getState();
+    const html = renderToString(<RideViewLayout route={route!} ride={ride!} others={[]} />);
+    expect(html).toContain('role="dialog"');
+    expect(html).toContain('route-map--full');
+    for (const label of ['cadence', 'speed', 'heart rate', 'time']) expect(html).toContain(label);
+    expect(html).toContain('profile--compact');
+    expect(html).toContain('Start ride');
+    // Not in a room: no riders panel.
+    expect(html).not.toContain('aria-label="Riders"');
   });
 
   it('draws the elevation profile with the ridden part and the rider marker', () => {

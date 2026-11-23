@@ -5,6 +5,7 @@ import { Footer } from '@/components/Footer';
 import { HeartRateCard } from '@/components/HeartRateCard';
 import { LiveTiles } from '@/components/LiveTiles';
 import { RidePanel } from '@/components/RidePanel';
+import { RideView } from '@/components/RideView';
 import { RoomCard } from '@/components/RoomCard';
 import { SupportBanner } from '@/components/SupportBanner';
 import { TrainerCard } from '@/components/TrainerCard';
@@ -31,6 +32,7 @@ export function App() {
       <Checklist />
       <Diagnostics />
       <Footer />
+      <RideView />
     </div>
   );
 }

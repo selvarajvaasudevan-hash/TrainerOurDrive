@@ -12,6 +12,8 @@ interface Props {
   distance: number;
   /** Other riders in the room. */
   others?: { id: string; distance: number; stale: boolean }[];
+  /** Short strip for the full-screen view. */
+  compact?: boolean;
 }
 
 /**
@@ -19,7 +21,7 @@ interface Props {
  * the rider. The SVG stretches to the card width; labels are HTML so they
  * don't stretch with it.
  */
-export function ElevationProfile({ route, distance, others = [] }: Props) {
+export function ElevationProfile({ route, distance, others = [], compact = false }: Props) {
   const { line, area, min, max } = useMemo(() => {
     const samples = profileSamples(route, 400);
     let lo = route.minElevation;
@@ -45,7 +47,7 @@ export function ElevationProfile({ route, distance, others = [] }: Props) {
   const clipId = 'profile-done';
 
   return (
-    <figure className="profile" aria-label={`Elevation profile, ${(done * 100).toFixed(0)} % ridden`}>
+    <figure className={compact ? 'profile profile--compact' : 'profile'} aria-label={`Elevation profile, ${(done * 100).toFixed(0)} % ridden`}>
       <div className="profile__plot">
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="presentation">
           <defs>

@@ -32,6 +32,9 @@ interface RideState {
   routeError: string | null;
   /** The latest recorded ride kept in this browser, for download. */
   lastRide: RecordingSummary | null;
+  /** The full-screen ride view is showing. */
+  viewOpen: boolean;
+  setViewOpen(viewOpen: boolean): void;
   setLastRide(lastRide: RecordingSummary | null): void;
   setRoute(route: Route | null, ride: RideSnapshot | null): void;
   setRide(ride: RideSnapshot): void;
@@ -45,6 +48,8 @@ export const useRide = create<RideState>()((set) => ({
   difficulty: loadDifficulty(),
   routeError: null,
   lastRide: null,
+  viewOpen: false,
+  setViewOpen: (viewOpen) => set({ viewOpen }),
   setLastRide: (lastRide) => set({ lastRide }),
   setRoute: (route, ride) => set({ route, ride, routeError: null }),
   setRide: (ride) => set({ ride }),

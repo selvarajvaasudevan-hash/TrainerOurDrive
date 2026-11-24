@@ -5,12 +5,10 @@ import { useNow } from '@/hooks/useNow';
 import { useLive } from '@/store/live';
 import { rideInProgress, useRide } from '@/store/ride';
 
-const seconds = (ms: number) => (ms / 1000).toFixed(1);
-
 /**
  * Spin-down calibration for Tacx (FE-C) trainers, run from here instead of the
- * Tacx app. Experimental: the message layout comes from the ANT+ profile and
- * hasn't been checked against every trainer, so the raw pages go to the log.
+ * Tacx app. Tested on a Tacx Vortex (firmware 3.1.22); other models may differ,
+ * so the raw calibration pages go to the log.
  */
 export function CalibrationCard() {
   const trainer = useLive((s) => s.trainer);
@@ -26,8 +24,8 @@ export function CalibrationCard() {
       <summary>Calibrate the trainer (spin-down, Tacx)</summary>
 
       <p className="muted small">
-        Experimental. A spin-down teaches a wheel-on trainer how much your tyre and roller resist, so power and
-        resistance are accurate. If nothing happens, calibrate in the Tacx Training app as before.
+        A spin-down teaches a wheel-on trainer how much your tyre and roller resist, so power and resistance are
+        accurate. Tested on a Tacx Vortex. If nothing happens, calibrate in the Tacx Training app as before.
       </p>
 
       <ol className="small calibration__steps">
@@ -102,8 +100,7 @@ function CalibrationStatus({ calibration }: { calibration: CalibrationState }) {
     case 'done':
       return (
         <p className="small" role="status">
-          <strong>Calibration finished.</strong>
-          {calibration.spinDownMs !== null && ` The wheel took ${seconds(calibration.spinDownMs)} s to spin down.`}{' '}
+          <strong>Calibration finished.</strong>{' '}
           {stillAsks
             ? 'The trainer still reports that it wants calibration. Some firmware keeps saying so; if rides feel right, carry on.'
             : 'The trainer no longer asks for calibration.'}

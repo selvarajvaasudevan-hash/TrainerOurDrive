@@ -143,7 +143,8 @@ UI (ControlCard) → devices.ts → TrainerConnection.setTarget()
   ([abellono/tacx-ios-bluetooth-example](https://github.com/abellono/tacx-ios-bluetooth-example),
   `sendCalibrationRequestForSpinDown`), which ran spin-downs on a Vortex over
   FE-C-over-BLE (it notes 32 km/h as the Vortex's target speed in 2015). That
-  is documented evidence, but our fixed version hasn't yet been run on the Vortex.
+  is documented evidence, and the fixed version then **worked on the Vortex**
+  (see below).
 - **Tolerant by design:** only a spin-down is ever requested, so the state
   machine accepts either pending/success flag as ours.
 - The raw pages are logged (`calibration page N: …`, ≤ 1/s) to confirm or fix.
@@ -151,9 +152,19 @@ UI (ControlCard) → devices.ts → TrainerConnection.setTarget()
   forward: while coasting the wheel slows, so the trainer's speed condition may
   drop back to "too low"; the rider must not be told to pedal again.
 - **Timeouts:** no reply within 10 s → "didn't answer"; whole run capped at 5 min.
-- **Open question:** page 25 still reports "resistance calibration required"
-  after a Tacx-app calibration. The card says whether the flag clears after ours.
-  If it never does, the Vortex probably reports it regardless.
+- **Verified on the Vortex (firmware 3.1.22), 2026-11-24:** the request got a
+  page 2 within a second (`02 80 40 ff b8 22 ff ff`: spin-down pending, speed
+  too low, target 0x22b8 = 8.888 m/s = 32.0 km/h; temperature and time not
+  reported). Page 2 changed to speed OK (`80 80`) after about 27 s of pedalling,
+  and went back to "too low" (`80 40`) as the wheel slowed while coasting, which
+  is why the state machine never moves backwards. About 9 s after coasting began
+  page 1 arrived with the success flag (`01 80 00 ff f4 ff f4 ff`). Afterwards
+  page 25's status nibble fell from 2 to 0: **the "calibration required" flag
+  cleared**, which the Tacx-app calibration never did on this trainer.
+- **The reported spin-down time isn't usable.** Page 1 carried `f4 ff` in both
+  the zero-offset and spin-down-time fields (0xFFF4 = 65524, read as 65.5 s)
+  after a coast of about 9 s, so it's treated as filler and not shown. The raw
+  page stays in the log.
 - **Not supported:** FTMS (it has its own spin-down control, opcode 0x13);
   zero-offset calibration (power meters).
 

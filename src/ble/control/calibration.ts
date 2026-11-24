@@ -16,7 +16,11 @@ export interface CalibrationState {
   phase: CalibrationPhase;
   /** Speed to reach before coasting, km/h. */
   targetKmh: number | null;
-  /** How long the trainer measured the wheel taking to spin down, ms. */
+  /**
+   * The spin-down time the trainer reported, ms. Kept for the log only: a
+   * Vortex sent 0xFFF4 here (the same as its zero-offset field) after a coast
+   * that took about 9 s, so it isn't a believable measurement and isn't shown.
+   */
   spinDownMs: number | null;
   temperature: 'low' | 'ok' | 'high' | null;
   /** Explains a failure. */

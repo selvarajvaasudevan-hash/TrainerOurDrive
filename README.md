@@ -141,7 +141,7 @@ so a reload or crash mid-ride doesn't lose it: reopen the page and download it.
 Only one ride is kept in the browser; starting a new one asks first if the last
 wasn't downloaded. Signed-in riders also keep every ride in their account (see below).
 
-## Calibrating a Tacx trainer (experimental)
+## Calibrating a Tacx trainer
 
 The **Calibrate the trainer** card runs a spin-down over FE-C, as the Tacx app does:
 
@@ -153,11 +153,13 @@ The **Calibrate the trainer** card runs a spin-down over FE-C, as the Tacx app d
    the pedals. The trainer times the slowdown.
 4. The card reports the result, and whether the trainer still asks for calibration.
 
-The request matches Tacx's own BLE example app (FE-C pages 1 and 2). An earlier
-version sent the wrong flag and the Vortex never answered; this one hasn't been
-run on a Vortex yet. The pages are logged as `calibration page 1/2: …` in
-**Diagnostics → Log**, so if the card says the trainer didn't answer, or acts
-oddly, send those lines. The Tacx Training app
+The request matches Tacx's own BLE example app (FE-C pages 1 and 2), and has
+been run on a Tacx Vortex (firmware 3.1.22): the target was 32 km/h, the result
+page reported success, and the trainer's "calibration required" flag cleared.
+Other Tacx models may behave differently. The pages are logged as
+`calibration page 1/2: …` in **Diagnostics → Log**, so if the card says the
+trainer didn't answer, or acts oddly, send those lines. The trainer's reported
+spin-down time isn't shown, since the Vortex sends a placeholder value. The Tacx Training app
 still works as before. Calibration is unavailable during a ride and over FTMS.
 
 ## Deploy to Vercel

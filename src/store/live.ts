@@ -45,6 +45,8 @@ export interface ControlState {
   mode: ControlMode;
   gradePct: number;
   ergWatts: number;
+  /** While easing into an ERG target, the watts being asked for right now; null otherwise. */
+  ergNow: number | null;
   sent: Stamp | null;
   confirmed: Stamp | null;
   error: string | null;
@@ -121,6 +123,7 @@ export const initialControl: ControlState = {
   mode: 'off',
   gradePct: 0,
   ergWatts: 150,
+  ergNow: null,
   sent: null,
   confirmed: null,
   error: null,

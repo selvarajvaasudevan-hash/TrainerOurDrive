@@ -93,6 +93,11 @@ export function ControlCard() {
           onChange={setErgWatts}
         />
       )}
+      {control.mode === 'erg' && control.ergNow !== null && control.ergNow !== control.ergWatts && (
+        <p className="muted small" aria-live="polite">
+          Easing in: asking for {control.ergNow} W now, rising to {control.ergWatts} W. Keep pedalling smoothly.
+        </p>
+      )}
 
       {usable && <ControlStatus control={control} />}
       {usable && <FeedbackNotes trainer={trainer} mode={control.mode} />}

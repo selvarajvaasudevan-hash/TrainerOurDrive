@@ -2,6 +2,7 @@ import { STALE_AFTER_MS } from '@/config';
 import { setControlMode, setRouteGrade } from '@/ble/devices';
 import { useLive } from '@/store/live';
 import { saveDifficulty, useRide } from '@/store/ride';
+import { saveFile } from '@/record/download';
 import { encodeFit, fitFileName } from '@/record/fitEncoder';
 import { type Recording, RideRecorder, summarize } from '@/record/recording';
 import { loadRecording, saveRecording } from '@/record/storage';
@@ -233,17 +234,22 @@ function stopRide(): void {
 /** Saves the latest ride as a .FIT file. Throws if nothing was recorded. */
 export function downloadLastRide(): void {
   if (!lastRecording) return;
-  const bytes = encodeFit(lastRecording);
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.ant.fit' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fitFileName(lastRecording);
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  saveFile(encodeFit(lastRecording), fitFileName(lastRecording));
 
   lastRecording.downloaded = true;
+  saveRecording(lastRecording);
+  ride().setLastRide(summarize(lastRecording));
+}
+
+/** The latest recorded ride (in progress or done), for saving to an account. */
+export function getLastRecording(): Recording | null {
+  return lastRecording;
+}
+
+/** Marks the latest ride as saved to the account, so it isn't offered or uploaded again. */
+export function markLastRideCloudSaved(startedAt: number): void {
+  if (!lastRecording || lastRecording.startedAt !== startedAt) return;
+  lastRecording.cloudSaved = true;
   saveRecording(lastRecording);
   ride().setLastRide(summarize(lastRecording));
 }

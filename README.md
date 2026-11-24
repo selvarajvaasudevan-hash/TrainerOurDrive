@@ -91,9 +91,11 @@ npm run preview    # serve the build at http://localhost:4173
    never sends page 71: after three unanswered requests the log says
    "the trainer doesn't confirm commands" and the app stops asking. "Sent"
    alone is not a failure if the resistance changes.
-5. Pick **ERG**, set 150 W and pedal. Power should settle near the target
-   whatever your cadence. On a wheel-on trainer like the Vortex, if a note says
-   the speed is too low, shift to a harder gear.
+5. Pick **ERG**, set 150 W and pedal. The target eases in a step a second
+   (15 W/s), starting from your current power, so it isn't a wall when you
+   switch it on; the card says "Easing in…" while it rises. Power should then
+   settle near the target whatever your cadence. On a wheel-on trainer like the
+   Vortex, if a note says the speed is too low, shift to a harder gear.
 6. **Off** or **Disconnect** put the trainer back on a flat road (0 %) first.
 7. Every command appears in **Diagnostics → Log** as hex (`tx page 51 …` for FE-C, `tx grade …` for FTMS).
 
@@ -134,8 +136,8 @@ map, with elapsed and moving time kept separate (pauses don't count as riding).
 
 The latest ride is also kept in this browser, saved every 30 s while riding,
 so a reload or crash mid-ride doesn't lose it: reopen the page and download it.
-Only one ride is kept; starting a new one asks first if the last wasn't
-downloaded. Saving rides to an account comes with M5.
+Only one ride is kept in the browser; starting a new one asks first if the last
+wasn't downloaded. Signed-in riders also keep every ride in their account (see below).
 
 ## Deploy to Vercel
 
@@ -154,6 +156,39 @@ downloaded. Saving rides to an account comes with M5.
 2. In the Supabase **SQL Editor**, run `supabase/migrations/20261123000000_rooms.sql`
    once. It creates the `rooms` table, its access rules and `get_room()`.
 3. Realtime needs no setup: rooms use broadcast and presence on public channels.
+
+### Supabase (accounts and saved rides)
+
+Accounts are optional; skip this and everything else still works.
+
+1. In the **SQL Editor**, paste the **contents** of
+   `supabase/migrations/20261124000000_accounts.sql` (not its file name) and Run.
+   It creates `profiles`, `rides` and a private `rides` storage bucket, with
+   row-level security so each rider reaches only their own rows and files.
+2. **Authentication → URL Configuration**: set *Site URL* to your site
+   (`https://trainer-our-drive.vercel.app`) and add these *Redirect URLs*:
+   `https://trainer-our-drive.vercel.app/**` and `http://localhost:5173/**`.
+   Without them the emailed link can't bring the rider back to the app.
+3. **Authentication → Providers → Email** is on by default (magic link).
+4. **Email sending limits.** As far as I know, Supabase's built-in email sender
+   only delivers to addresses on your own Supabase team and allows just a few
+   emails an hour, so friends may get "email address not authorized". If so, set
+   up a custom SMTP sender (**Authentication → SMTP Settings**; Resend, Brevo
+   and similar have free tiers). Check with a friend's address before inviting everyone.
+
+## Account and saved rides
+
+Optional. In **Account**, enter an email and press **Email me a link**; open the
+link on the same or another device and you're signed in (no password).
+
+- **Profile:** your name, rider and bike weight, and trainer difficulty are saved
+  to your account and follow you to other devices. Local values are used until
+  you sign in; on first sign-in the account's values win for any field it already has.
+- **Rides:** a ride over a minute long is saved automatically when you end it
+  while signed in (the .FIT file goes to private storage). Under **My rides** you
+  can download or delete any of them. A ride you finished while signed out can be
+  saved afterwards with **Save to my account**.
+- Rooms work the same signed in or out. Sign-out keeps your local data.
 
 ## Group rides
 
@@ -186,6 +221,7 @@ src/
   ride/               Physics (power → speed), ride engine (no React), ride session (timers, trainer, store)
   record/             1 Hz ride recorder, .FIT encoder, last-ride storage in the browser
   room/               Group rooms: codes, route sharing, Supabase calls, Realtime channel, session
+  account/            Optional sign-in (magic link), profile sync, saved rides
 supabase/migrations/  SQL to run once in the Supabase project
   store/live.ts       Zustand store: readings, device status, control state, packet log
   store/rider.ts      Rider and bike weight, saved in the browser until accounts (M5)

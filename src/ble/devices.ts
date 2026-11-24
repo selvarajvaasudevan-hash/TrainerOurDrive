@@ -1,6 +1,8 @@
 import { type ControlState, initialControl, useLive } from '@/store/live';
 import { saveRider } from '@/store/rider';
+import { STALE_AFTER_MS } from '@/config';
 import { toHex } from './bytes';
+import { ErgRamp, softStartFrom } from './control/ergRamp';
 import { describeBleError } from './errors';
 import { HeartRateConnection } from './heartRateMonitor';
 import { TrainerConnection } from './trainer';
@@ -54,6 +56,7 @@ export async function connectTrainer(preference: ProtocolPreference): Promise<vo
 }
 
 export async function disconnectTrainer(): Promise<void> {
+  ergRamp.stop();
   await trainer.disconnect();
   // Start the next connection read-only, rather than re-applying an old target.
   store().setControl({ ...initialControl, gradePct: store().control.gradePct, ergWatts: store().control.ergWatts });
@@ -70,9 +73,31 @@ function targetOf(c: Pick<ControlState, 'mode' | 'gradePct' | 'ergWatts'>): Cont
   }
 }
 
+/**
+ * ERG target changes ease in a step a second rather than jumping, so starting
+ * ERG at low wheel speed isn't a wall. Switching to ERG starts from your
+ * current power; changing the target while in ERG starts from where it is now.
+ */
+const ergRamp = new ErgRamp((watts) => {
+  store().setControl({ ergNow: watts });
+  trainer.setTarget({ mode: 'erg', watts });
+});
+
 function updateControl(patch: Partial<Pick<ControlState, 'mode' | 'gradePct' | 'ergWatts'>>): void {
+  const before = store().control;
   store().setControl({ ...patch, error: null });
-  trainer.setTarget(targetOf(store().control));
+  const control = store().control;
+
+  if (control.mode !== 'erg') {
+    ergRamp.stop();
+    store().setControl({ ergNow: null });
+    trainer.setTarget(targetOf(control));
+    return;
+  }
+  const entering = before.mode !== 'erg' || ergRamp.now === null;
+  const power = store().power3s;
+  const fresh = power && Date.now() - power.at <= STALE_AFTER_MS ? power.value : null;
+  ergRamp.to(control.ergWatts, entering ? softStartFrom(control.ergWatts, fresh) : ergRamp.now!);
 }
 
 /** Used by a route ride: switches to grade mode and sets the grade in one step. */

@@ -34,6 +34,8 @@ export interface Recording {
   ended: boolean;
   /** True once the .FIT has been downloaded at least once. */
   downloaded: boolean;
+  /** True once the ride was saved to the rider's account. */
+  cloudSaved?: boolean;
 }
 
 export type SampleData = Omit<Sample, 't'>;
@@ -97,6 +99,7 @@ export interface RecordingSummary {
   samples: number;
   ended: boolean;
   downloaded: boolean;
+  cloudSaved: boolean;
 }
 
 export function summarize(rec: Recording): RecordingSummary {
@@ -108,5 +111,12 @@ export function summarize(rec: Recording): RecordingSummary {
     samples: rec.samples.length,
     ended: rec.ended,
     downloaded: rec.downloaded,
+    cloudSaved: rec.cloudSaved === true,
   };
+}
+
+/** Average power over the recorded seconds, W; null when there's no power data. */
+export function averagePower(rec: Recording): number | null {
+  const watts = rec.samples.map((s) => s.power).filter((p): p is number => p !== null);
+  return watts.length ? watts.reduce((a, b) => a + b, 0) / watts.length : null;
 }

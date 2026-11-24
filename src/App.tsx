@@ -1,3 +1,4 @@
+import { AccountCard } from '@/components/AccountCard';
 import { Checklist } from '@/components/Checklist';
 import { ControlCard } from '@/components/ControlCard';
 import { Diagnostics } from '@/components/Diagnostics';
@@ -14,7 +15,7 @@ export function App() {
     <div className="app">
       <header className="app-header">
         <h1>TrainerOurDrive</h1>
-        <p className="muted">Milestone 4: ride a route together in a group room</p>
+        <p className="muted">Milestone 5: accounts and saved rides, on top of group rooms</p>
       </header>
 
       <SupportBanner />
@@ -24,6 +25,7 @@ export function App() {
         <HeartRateCard />
       </section>
 
+      <AccountCard />
       <RoomCard />
       <RidePanel />
       <ControlCard />

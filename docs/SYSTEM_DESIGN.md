@@ -25,7 +25,7 @@ Browser (Chrome / Edge on PC, Mac, Android). Static site served by Vercel over H
 └── ui/         Big numbers, elevation profile, 2D map with rider dots
         │
         ▼
-Supabase: Auth (profile: weight, FTP) · Postgres (rides) · Storage (.FIT) · Realtime (rooms)
+Supabase: Auth (profile: name, weight, difficulty) · Postgres (profiles, rides) · Storage (.FIT) · Realtime (rooms)
 ```
 
 ### Why these choices
@@ -100,6 +100,11 @@ UI (ControlCard) → devices.ts → TrainerConnection.setTarget()
 - **Off and Disconnect** set a 0 % grade first, so the trainer isn't left hard.
 - **Losing control (FTMS).** Fitness Machine Status `0xFF` means another app
   took control. The app says so, and the next change requests control again.
+- **ERG soft start.** Switching to ERG, or changing its target, eases in at
+  15 W per second (`ble/control/ergRamp.ts`) instead of jumping. Switching on
+  starts from the rider's 3 s power (floor 50 W, never above the target), so
+  the trainer never suddenly demands far more than the rider is giving at low
+  wheel speed. Changing the target while in ERG starts from the current step.
 - **ERG on a wheel-on trainer.** The Vortex can't hold a target at low wheel
   speed. FE-C page 25 reports "speed too low/high", and the UI tells the rider to shift.
 - **First connection.** Tacx wheel-on trainers often drop the very first GATT
@@ -245,6 +250,43 @@ UI:           RoomCard (code, invite link, rider list with gaps, Start group rid
 (the group's leader or average). Each rider still gets resistance from their own
 gradient, but speed doesn't separate riders with different FTPs.
 
+## Accounts and saved rides (M5)
+
+```
+Account card ─► signInWithOtp(email)  ─► emailed link (implicit flow: works on any device)
+                                           │ lands on the site with a session in the URL
+supabase-js (persistSession) ◄─────────────┘
+   onAuthStateChange ─► syncProfile()  fetch profiles row → apply fields it has → push the rest
+                    ─► loadRides()     list rides rows
+                    ─► watch()         name / weight / difficulty change → debounced upsert (1.5 s)
+                                       ride ends (≥ 60 s) → encodeFit → Storage → rides row
+```
+
+- **Optional.** Nothing requires an account; signed-out riders use rooms, rides
+  and .FIT downloads as before. The Supabase client is created at page load only
+  when a sign-in is pending (a saved session or a magic-link return in the URL);
+  otherwise it still loads on first use.
+- **Tables** (`supabase/migrations/20261124000000_accounts.sql`): `profiles`
+  (name, rider kg, bike kg, difficulty; one row per user), `rides` (summary +
+  `fit_path`; unique on user and start time, so saving twice is a no-op).
+  Row-level security: authenticated users read and write only their own rows;
+  the publishable key without a session can touch neither. Profiles have no
+  delete policy; they go when the auth user is deleted (cascade).
+- **Files:** private bucket `rides`, path `<user id>/<start time>.fit`, 10 MB
+  limit. Storage policies allow only the folder named after the user's id.
+  The rides insert policy also requires `fit_path` to start with the user's id.
+- **Merge rule on sign-in:** for each profile field, the account's value wins
+  when it has one; fields it lacks are filled from this browser and saved. Local
+  stays the source of truth while signed out.
+- **Ride upload order:** file first, then the row. If the row fails the file is
+  removed again. Delete does the row first, so a failed file removal leaves only
+  an invisible orphan. Rides under a minute aren't saved automatically.
+- **Sign-in email:** Supabase limits sign-in emails and its built-in sender
+  only reaches the project team's own addresses, so other people need a custom
+  SMTP sender (see README). The button waits 60 s between sends.
+- **Not in M5:** rooms tied to accounts (rider ids are still per page load),
+  FTP in the profile (unused so far), Strava upload from the app.
+
 ## Milestones
 
 | # | Deliverable | Done when |
@@ -253,7 +295,7 @@ gradient, but speed doesn't separate riders with different FTPs.
 | **M2** ✓ | Trainer control: grade simulation, then ERG | A manual grade slider changes resistance on the Vortex |
 | **M3** ✓ | Solo ride on a GPX route | Ride a GPX with elevation profile, speed from physics, auto grade |
 | **M4** ✓ | Group room | Two riders in different houses see each other move on one route |
-| M5 | Accounts and saved rides | Ride saved to Supabase, exported .FIT uploads to Strava |
+| **M5** | Accounts and saved rides | Ride saved to Supabase, exported .FIT uploads to Strava |
 
 ## Risks
 

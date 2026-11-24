@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNow } from '@/hooks/useNow';
 import { describeGap, isStale, type Member, type Peer, type RiderStatus } from '@/room/peers';
 import { roomCodeFromUrl } from '@/room/roomCode';
@@ -51,6 +51,8 @@ function JoinForm({ busy }: { busy: boolean }) {
   const route = useRide((s) => s.route);
   const ride = useRide((s) => s.ride);
   const [name, setName] = useState(savedName);
+  // A name loaded from the account (after signing in) fills the field.
+  useEffect(() => setName(savedName), [savedName]);
   const [code, setCode] = useState(() => (typeof window === 'undefined' ? '' : (roomCodeFromUrl(window.location.search) ?? '')));
   const riding = ride?.status === 'riding' || ride?.status === 'paused';
 

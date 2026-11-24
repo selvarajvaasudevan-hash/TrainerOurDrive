@@ -730,6 +730,40 @@ body.ride-view-open {
   color: var(--accent);
 }
 
+.calibration {
+  display: grid;
+  gap: 8px;
+}
+
+.calibration > * {
+  margin-top: 8px;
+}
+
+.calibration p,
+.calibration__steps {
+  margin: 0;
+}
+
+.calibration__steps {
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+
+.calibration__live {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+}
+
+.calibration__big {
+  font-size: 1.3rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
 /* Account */
 .account-card,
 .account-form,

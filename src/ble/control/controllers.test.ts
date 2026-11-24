@@ -166,6 +166,16 @@ describe('FecController', () => {
     expect(writes.filter((w) => pageOf(w) === 70)).toHaveLength(4);
   });
 
+  it('sends only the spin-down request (page 1) when asked to calibrate', async () => {
+    const { characteristic, writes } = fakeCharacteristic();
+    const ev = events();
+    const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, ev);
+    await fec.requestSpinDown();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.slice(4, 12)).toEqual([0x01, 0x40, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    expect(ev.onLog).toHaveBeenCalledWith('info', expect.stringContaining('spin-down calibration request'));
+  });
+
   it('puts the trainer back on a flat road on release, and does nothing if it never controlled', async () => {
     const idle = fakeCharacteristic();
     await new FecController(idle.characteristic, { riderKg: 75, bikeKg: 9 }, events()).release(100);

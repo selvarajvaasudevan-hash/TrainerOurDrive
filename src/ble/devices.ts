@@ -2,6 +2,16 @@ import { type ControlState, initialControl, useLive } from '@/store/live';
 import { saveRider } from '@/store/rider';
 import { STALE_AFTER_MS } from '@/config';
 import { toHex } from './bytes';
+import {
+  CALIBRATION_REPLY_TIMEOUT_MS,
+  CALIBRATION_TIMEOUT_MS,
+  type CalibrationState,
+  failedCalibration,
+  idleCalibration,
+  isCalibrating,
+  onCalibrationMessage,
+  requestedCalibration,
+} from './control/calibration';
 import { ErgRamp, softStartFrom } from './control/ergRamp';
 import { describeBleError } from './errors';
 import { HeartRateConnection } from './heartRateMonitor';
@@ -21,6 +31,7 @@ const trainer = new TrainerConnection(
     onSession: (session) => store().setTrainerSession(session),
     onData: (data, raw, source) => store().ingestTrainer(data, { source, hex: toHex(raw) }),
     onFeedback: (feedback) => store().setTrainerFeedback(feedback),
+    onCalibration: (msg, raw) => handleCalibration(msg, raw),
     control: {
       onSent: (label) => store().setControl({ sent: { label, at: Date.now() }, error: null }),
       onConfirmed: (label) => {
@@ -57,6 +68,7 @@ export async function connectTrainer(preference: ProtocolPreference): Promise<vo
 
 export async function disconnectTrainer(): Promise<void> {
   ergRamp.stop();
+  endCalibration(idleCalibration);
   await trainer.disconnect();
   // Start the next connection read-only, rather than re-applying an old target.
   store().setControl({ ...initialControl, gradePct: store().control.gradePct, ergWatts: store().control.ergWatts });
@@ -71,6 +83,90 @@ function targetOf(c: Pick<ControlState, 'mode' | 'gradePct' | 'ergWatts'>): Cont
     case 'erg':
       return { mode: 'erg', watts: c.ergWatts };
   }
+}
+
+// ---- Spin-down calibration (Tacx FE-C) ------------------------------------
+
+let calibrationReplyTimer: ReturnType<typeof setTimeout> | null = null;
+let calibrationTimer: ReturnType<typeof setTimeout> | null = null;
+let lastCalibrationLog = { at: 0, hex: '' };
+
+function clearCalibrationTimers(): void {
+  if (calibrationReplyTimer) clearTimeout(calibrationReplyTimer);
+  if (calibrationTimer) clearTimeout(calibrationTimer);
+  calibrationReplyTimer = null;
+  calibrationTimer = null;
+}
+
+/** Leaves the calibration in `state` (done, failed or idle) and stops its timers. */
+function endCalibration(state: CalibrationState): void {
+  clearCalibrationTimers();
+  store().setCalibration(state);
+}
+
+function handleCalibration(msg: Parameters<typeof onCalibrationMessage>[1], raw: DataView): void {
+  const before = store().calibration;
+  if (!isCalibrating(before)) return;
+
+  // The 30-packet list scrolls these off in seconds, so keep them in the log (once a second at most).
+  const hex = toHex(raw);
+  const now = Date.now();
+  if (hex !== lastCalibrationLog.hex && now - lastCalibrationLog.at >= 1000) {
+    lastCalibrationLog = { at: now, hex };
+    store().addLog('info', `trainer: calibration page ${msg.kind === 'calibrationResult' ? 1 : 2}: ${hex}`);
+  }
+
+  const next = onCalibrationMessage(before, msg);
+  // Any reply means the trainer heard the request.
+  if (calibrationReplyTimer) clearTimeout(calibrationReplyTimer);
+  calibrationReplyTimer = null;
+  if (next.phase !== before.phase) store().addLog('info', `trainer: calibration ${next.phase}`);
+  if (isCalibrating(next)) store().setCalibration(next);
+  else endCalibration(next);
+}
+
+/**
+ * Starts a spin-down calibration. Puts the trainer on a flat road first
+ * (control Off), sends the request and waits for the trainer's calibration
+ * pages. FE-C only.
+ */
+export async function startCalibration(): Promise<void> {
+  if (isCalibrating(store().calibration)) return;
+  setControlMode('off');
+  lastCalibrationLog = { at: 0, hex: '' };
+  store().setCalibration(requestedCalibration);
+  try {
+    if (!(await trainer.startSpinDown())) {
+      endCalibration({ ...idleCalibration, phase: 'failed', message: 'In-app calibration works over Tacx FE-C. Reconnect with Protocol set to Auto or FE-C.' });
+      return;
+    }
+  } catch (err) {
+    endCalibration({ ...idleCalibration, phase: 'failed', message: `Couldn't send the calibration request: ${describeBleError(err) ?? 'unknown error'}` });
+    return;
+  }
+  store().addLog('info', 'trainer: spin-down calibration requested');
+  calibrationReplyTimer = setTimeout(() => {
+    calibrationReplyTimer = null;
+    if (store().calibration.phase === 'requested') {
+      endCalibration(
+        failedCalibration(
+          store().calibration,
+          "The trainer didn't answer the calibration request. Pedal to keep it awake and try again. If it keeps happening, this trainer may need the Tacx app for calibration.",
+        ),
+      );
+    }
+  }, CALIBRATION_REPLY_TIMEOUT_MS);
+  calibrationTimer = setTimeout(() => {
+    calibrationTimer = null;
+    if (isCalibrating(store().calibration)) {
+      endCalibration(failedCalibration(store().calibration, 'The calibration took too long and was stopped. Try again.'));
+    }
+  }, CALIBRATION_TIMEOUT_MS);
+}
+
+/** Stops waiting for the calibration. The trainer drops it by itself after a while. */
+export function cancelCalibration(): void {
+  endCalibration(idleCalibration);
 }
 
 /**

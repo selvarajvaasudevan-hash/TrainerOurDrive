@@ -54,10 +54,15 @@ export interface ControlCapabilities {
   erg: boolean;
 }
 
+/** Wheel circumference used when none is set, mm (700x25c). */
+export const DEFAULT_WHEEL_MM = 2105;
+
 /** Sent to FE-C trainers (page 55) so simulated grades feel right for the rider. */
 export interface RiderWeights {
   riderKg: number;
   bikeKg: number;
+  /** Rear wheel and tyre circumference, mm. Missing means the default (700x25c). */
+  wheelMm?: number;
 }
 
 /** FE-C page 25 byte 7: whether the trainer can hold the ERG target at the current speed. */

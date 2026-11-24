@@ -1,9 +1,9 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { setControlMode, setErgWatts, setGrade, setRiderWeights } from '@/ble/devices';
-import type { ControlMode, TrainerFeedback } from '@/ble/types';
+import { type ControlMode, DEFAULT_WHEEL_MM, type TrainerFeedback } from '@/ble/types';
 import { type ControlState, type TrainerSlot, useLive } from '@/store/live';
 import { rideInProgress, useRide } from '@/store/ride';
-import { RIDER_LIMITS, isValidRider } from '@/store/rider';
+import { RIDER_LIMITS, WHEEL_SIZES, isValidRider } from '@/store/rider';
 
 const GRADE = { min: -10, max: 20, step: 0.5, nudge: 0.5 };
 const ERG = { min: 50, max: 800, step: 5, nudge: 10 };
@@ -211,7 +211,7 @@ function feedbackNotes(f: TrainerFeedback | null, mode: ControlMode): string[] {
     notes.push("Shift to an easier gear: you're too fast for the trainer to hold a target this low.");
   }
   if (f.powerCalibrationRequired || f.resistanceCalibrationRequired) {
-    notes.push('The trainer asks for a spin-down calibration. Run it in the Tacx Training app, then reconnect here.');
+    notes.push('The trainer asks for a spin-down calibration. Try the calibration card below, or the Tacx Training app.');
   }
   if (f.userConfigurationRequired && mode === 'off') {
     notes.push('The trainer is waiting for rider weight. It is sent when you pick Grade or ERG.');
@@ -224,21 +224,24 @@ function RiderFields() {
   const [riderKg, setRiderKg] = useState(String(rider.riderKg));
   const [bikeKg, setBikeKg] = useState(String(rider.bikeKg));
   const [invalid, setInvalid] = useState(false);
+  const wheelMm = rider.wheelMm ?? DEFAULT_WHEEL_MM;
 
   useEffect(() => {
     setRiderKg(String(rider.riderKg));
     setBikeKg(String(rider.bikeKg));
   }, [rider]);
 
-  const commit = (e?: FormEvent) => {
+  const commit = (e?: FormEvent, wheel = wheelMm) => {
     e?.preventDefault();
-    const next = { riderKg: Number(riderKg), bikeKg: Number(bikeKg) };
+    const next = { riderKg: Number(riderKg), bikeKg: Number(bikeKg), wheelMm: wheel };
     if (!isValidRider(next)) {
       setInvalid(true);
       return;
     }
     setInvalid(false);
-    if (next.riderKg !== rider.riderKg || next.bikeKg !== rider.bikeKg) setRiderWeights(next);
+    if (next.riderKg !== rider.riderKg || next.bikeKg !== rider.bikeKg || next.wheelMm !== wheelMm) {
+      setRiderWeights(next);
+    }
   };
 
   return (
@@ -267,10 +270,21 @@ function RiderFields() {
           onChange={(e) => setBikeKg(e.target.value)}
         />
       </label>
+      <label className="field">
+        <span>Rear wheel and tyre</span>
+        <select value={wheelMm} onChange={(e) => commit(undefined, Number(e.target.value))}>
+          {!WHEEL_SIZES.some((w) => w.mm === wheelMm) && <option value={wheelMm}>{wheelMm} mm</option>}
+          {WHEEL_SIZES.map((w) => (
+            <option key={w.mm} value={w.mm}>
+              {w.label} ({w.mm} mm)
+            </option>
+          ))}
+        </select>
+      </label>
       <p className={invalid ? 'device-card__error rider__hint' : 'muted small rider__hint'}>
         {invalid
           ? `Rider ${RIDER_LIMITS.riderKg.min}–${RIDER_LIMITS.riderKg.max} kg, bike ${RIDER_LIMITS.bikeKg.min}–${RIDER_LIMITS.bikeKg.max} kg.`
-          : 'Saved in this browser. FE-C trainers use it so grades feel right for your weight.'}
+          : 'Saved in this browser. FE-C trainers use all three so grades feel right for you and your bike.'}
       </p>
       {/* Lets Enter submit the form. */}
       <button type="submit" hidden />

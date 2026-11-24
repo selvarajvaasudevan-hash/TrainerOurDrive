@@ -1,4 +1,5 @@
 import { AccountCard } from '@/components/AccountCard';
+import { CalibrationCard } from '@/components/CalibrationCard';
 import { Checklist } from '@/components/Checklist';
 import { ControlCard } from '@/components/ControlCard';
 import { Diagnostics } from '@/components/Diagnostics';
@@ -29,6 +30,7 @@ export function App() {
       <RoomCard />
       <RidePanel />
       <ControlCard />
+      <CalibrationCard />
       <LiveTiles />
       <Checklist />
       <Diagnostics />

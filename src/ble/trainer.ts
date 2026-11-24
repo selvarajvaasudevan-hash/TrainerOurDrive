@@ -40,6 +40,8 @@ export interface TrainerCallbacks {
   onData(data: TrainerData, raw: DataView, source: string): void;
   /** Flags from FE-C page 25: calibration needed, ERG target out of reach, etc. */
   onFeedback(feedback: TrainerFeedback): void;
+  /** FE-C calibration pages (1 and 2), with the raw bytes for the log. */
+  onCalibration(msg: Extract<FecMessage, { kind: 'calibrationProgress' | 'calibrationResult' }>, raw: DataView): void;
   control: Omit<ControlEvents, 'onLog'>;
 }
 
@@ -100,6 +102,16 @@ export class TrainerConnection {
     await this.controller?.release(RELEASE_TIMEOUT_MS);
     this.target = { mode: 'off' };
     return this.session.close();
+  }
+
+  /**
+   * Starts a spin-down calibration. Returns false when this connection can't
+   * (only FE-C is supported). Throws if the request couldn't be written.
+   */
+  async startSpinDown(): Promise<boolean> {
+    if (!(this.controller instanceof FecController)) return false;
+    await this.controller.requestSpinDown();
+    return true;
   }
 
   setTarget(target: ControlTarget): void {
@@ -167,6 +179,7 @@ export class TrainerConnection {
           if (!msg) return;
           if (msg.kind === 'trainer') this.cb.onFeedback(msg.feedback);
           if (msg.kind === 'commandStatus') controller.onCommandStatus(msg);
+          if (msg.kind === 'calibrationProgress' || msg.kind === 'calibrationResult') this.cb.onCalibration(msg, v);
           this.cb.onData(fecToTrainerData(msg), v, fecSource(msg));
         });
         // FE-C has no feature list; every Tacx FE-C trainer takes both page 51 and page 49.
@@ -245,6 +258,10 @@ function fecSource(msg: FecMessage): string {
       return 'fec:page25';
     case 'commandStatus':
       return 'fec:page71';
+    case 'calibrationProgress':
+      return 'fec:page2';
+    case 'calibrationResult':
+      return 'fec:page1';
     case 'other':
       return `fec:page${msg.page}`;
   }

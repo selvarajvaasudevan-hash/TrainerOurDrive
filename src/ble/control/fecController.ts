@@ -17,6 +17,7 @@ import {
   FEC_PAGE,
   antFrame,
   requestCommandStatusPage,
+  spinDownRequestPage,
   targetPowerPage,
   trackResistancePage,
   userConfigurationPage,
@@ -83,6 +84,15 @@ export class FecController implements TrainerController {
       const { watts } = target;
       this.queue.push('target', () => this.send(targetPowerPage(watts), formatWatts(watts), key));
     }
+  }
+
+  /**
+   * Asks the trainer to start a spin-down calibration. The trainer answers
+   * with calibration pages that TrainerConnection forwards. Only sends the
+   * request: nothing else about the trainer's state is changed.
+   */
+  async requestSpinDown(): Promise<void> {
+    await this.write(spinDownRequestPage(), 'spin-down calibration request');
   }
 
   setRider(rider: RiderWeights): void {

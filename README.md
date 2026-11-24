@@ -79,8 +79,10 @@ npm run preview    # serve the build at http://localhost:4173
 
 ## Testing resistance control
 
-1. Enter your rider and bike weight in the **Resistance** card. They're saved in
-   this browser and sent to FE-C trainers (page 55) before the first command.
+1. Enter your rider weight, bike weight and rear wheel/tyre in the **Resistance**
+   card. They're saved in this browser and sent to FE-C trainers (page 55)
+   before the first command. Pick the tyre that's on the rear wheel (a trainer
+   tyre is usually 700x23c or 700x25c); the list holds the usual circumferences.
 2. Connect the trainer and start pedalling at an easy, steady cadence.
 3. Pick **Grade** and raise the slider to 3–5 %. Within a second or two the
    pedalling should get harder; back to 0 % and it eases off. The slider sends
@@ -138,6 +140,24 @@ The latest ride is also kept in this browser, saved every 30 s while riding,
 so a reload or crash mid-ride doesn't lose it: reopen the page and download it.
 Only one ride is kept in the browser; starting a new one asks first if the last
 wasn't downloaded. Signed-in riders also keep every ride in their account (see below).
+
+## Calibrating a Tacx trainer (experimental)
+
+The **Calibrate the trainer** card runs a spin-down over FE-C, as the Tacx app does:
+
+1. Fit the trainer tyre at its usual pressure and warm up for about 10 minutes.
+2. Press **Start spin-down**. The app puts the trainer on a flat road and asks
+   it to start; the card shows the speed to reach (the trainer sets it, usually
+   around 35 km/h) and your current speed.
+3. When the card says **Stop pedalling**, let the wheel coast without touching
+   the pedals. The trainer times the slowdown.
+4. The card reports the result, and whether the trainer still asks for calibration.
+
+This follows the ANT+ FE-C profile (pages 1 and 2) from the spec as I remember
+it, and hasn't been checked against a Vortex. The pages are logged as
+`calibration page 1/2: …` in **Diagnostics → Log**, so if the card says the
+trainer didn't answer, or acts oddly, send those lines. The Tacx Training app
+still works as before. Calibration is unavailable during a ride and over FTMS.
 
 ## Deploy to Vercel
 

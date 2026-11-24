@@ -125,12 +125,38 @@ UI (ControlCard) → devices.ts → TrainerConnection.setTarget()
   54 rpm; page 25 reported "at target" throughout. Starting ERG at low wheel
   speed instead stalls around 125 W at 25–30 rpm (the low-speed ERG trap).
 
-### Planned: in-app calibration (separate feature, after M2)
+### In-app calibration (experimental)
 
-Run the spin-down from this app over FE-C, so the calibration matches the
-connection that uses it: page 1 calibration request, page 2 calibration in
-progress (target speed, "speed up / coast" prompts), page 1 response with the
-result. To design once the ERG behaviour on the Vortex is confirmed.
+`ble/control/calibration.ts` + `CalibrationCard`. Run from the app over FE-C
+(`devices.startCalibration`): control goes Off (a flat road), then:
+
+| | Page | Content |
+|---|---|---|
+| we send | 1 (0x01) | byte 1 = 0x40: spin-down calibration request (0x80 would be zero offset) |
+| trainer sends while it runs | 2 (0x02) | byte 1 bit 6 spin-down pending; byte 2 bits 6-7 speed condition, bits 4-5 temperature condition (0 n/a, 1 low, 2 ok, 3 high); byte 3 temperature (0.5 °C, −25 °C offset); bytes 4-5 target speed (0.001 m/s); bytes 6-7 target spin-down time (ms) |
+| trainer sends at the end | 1 (0x01) | byte 1 bit 6 spin-down success, bit 7 zero-offset success; bytes 6-7 measured spin-down time (ms) |
+
+- **Unverified:** Auuki has no FE-C calibration, so these layouts come from the
+  ANT+ FE-C profile as I remember it, not from a source on disk or a Vortex.
+  The raw pages are logged (`calibration page N: …`, ≤ 1/s) to confirm or fix.
+- **State machine** (`requested → speedUp → coast → done | failed`) only moves
+  forward: while coasting the wheel slows, so the trainer's speed condition may
+  drop back to "too low"; the rider must not be told to pedal again.
+- **Timeouts:** no reply within 10 s → "didn't answer"; whole run capped at 5 min.
+- **Open question:** page 25 still reports "resistance calibration required"
+  after a Tacx-app calibration. The card says whether the flag clears after ours.
+  If it never does, the Vortex probably reports it regardless.
+- **Not supported:** FTMS (it has its own spin-down control, opcode 0x13);
+  zero-offset calibration (power meters).
+
+### Bike settings (wheel size)
+
+Page 55 carries the rear wheel size. It's chosen as a tyre size in the
+Resistance card (default 700x25c, 2105 mm), stored as a circumference and sent
+as diameter = circumference / π, split into 0.01 m steps plus a 0-9 mm offset
+(2096 mm → 667 mm). Before this the app always sent 0.70 m. Whether the Vortex
+uses it (and for what: speed, cadence?) isn't known; it stays on this browser,
+not in the account profile, since it belongs to the bike on the trainer.
 
 ### Data contract
 
@@ -319,7 +345,7 @@ supabase-js (persistSession) ◄─────────────┘
 | **M2** ✓ | Trainer control: grade simulation, then ERG | A manual grade slider changes resistance on the Vortex |
 | **M3** ✓ | Solo ride on a GPX route | Ride a GPX with elevation profile, speed from physics, auto grade |
 | **M4** ✓ | Group room | Two riders in different houses see each other move on one route |
-| **M5** | Accounts and saved rides | Ride saved to Supabase, exported .FIT uploads to Strava |
+| **M5** ✓ | Accounts and saved rides | Ride saved to Supabase, exported .FIT uploads to Strava |
 
 ## Risks
 

@@ -15,6 +15,8 @@ describe('App', () => {
     expect(html.match(/>Connect</g)).toHaveLength(2);
     expect(html).toContain('>--<');
     expect(html).toContain('Load GPX file');
+    expect(html).toContain('Calibrate the trainer');
+    expect(html).toContain('Rear wheel and tyre');
     // AGPL-3.0 §13: the hosted site must keep offering its source (inside Diagnostics).
     expect(html).toMatch(/<details class="card diagnostics">[\s\S]*Source code[\s\S]*<\/details>/);
     expect(html).toContain('GlobeRide');

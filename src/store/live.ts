@@ -11,6 +11,7 @@ import type {
   TrainerFeedback,
   TrainerProtocol,
 } from '@/ble/types';
+import { type CalibrationState, idleCalibration } from '@/ble/control/calibration';
 import { loadRider } from './rider';
 
 /** A value plus when it arrived, so the UI can blank readings that go stale. */
@@ -71,6 +72,7 @@ interface LiveState {
   hrm: DeviceSlot;
   control: ControlState;
   rider: RiderWeights;
+  calibration: CalibrationState;
 
   power: Reading | null;
   power3s: Reading | null;
@@ -92,6 +94,7 @@ interface LiveState {
   setHrmName(name: string | null): void;
   setTrainerFeedback(feedback: TrainerFeedback): void;
   setControl(patch: Partial<ControlState>): void;
+  setCalibration(calibration: CalibrationState): void;
   setRider(rider: RiderWeights): void;
   ingestTrainer(data: TrainerData, packet: Omit<RawPacket, 'at'>): void;
   ingestHeartRate(heartRate: number, packet: Omit<RawPacket, 'at'>): void;
@@ -141,6 +144,7 @@ export const useLive = create<LiveState>()((set) => ({
   hrm: { status: 'disconnected', name: null, error: null },
   control: initialControl,
   rider: loadRider(),
+  calibration: idleCalibration,
   power: null,
   power3s: null,
   cadence: null,
@@ -175,6 +179,8 @@ export const useLive = create<LiveState>()((set) => ({
     set((s) => (sameFeedback(s.trainer.feedback, feedback) ? s : { trainer: { ...s.trainer, feedback } })),
 
   setControl: (patch) => set((s) => ({ control: { ...s.control, ...patch } })),
+
+  setCalibration: (calibration) => set({ calibration }),
 
   setRider: (rider) => set({ rider }),
 

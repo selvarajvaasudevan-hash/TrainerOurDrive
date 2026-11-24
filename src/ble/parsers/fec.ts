@@ -28,9 +28,34 @@ export type FecMessage =
       cadence?: number;
       feedback: TrainerFeedback;
     }
+  /** Page 2: Calibration in Progress (sent while a calibration runs). */
+  | {
+      kind: 'calibrationProgress';
+      spinDownPending: boolean;
+      zeroOffsetPending: boolean;
+      speedCondition: CalibrationCondition;
+      temperatureCondition: CalibrationCondition;
+      /** °C */
+      temperature?: number;
+      /** m/s the rider must reach before coasting. */
+      targetSpeed?: number;
+      /** How long the wheel should take to spin down from there, ms. */
+      targetSpinDownMs?: number;
+    }
+  /** Page 1: Calibration Request and Response (the answer when a calibration ends). */
+  | {
+      kind: 'calibrationResult';
+      spinDownOk: boolean;
+      zeroOffsetOk: boolean;
+      spinDownMs?: number;
+      zeroOffset?: number;
+    }
   /** Page 71 (0x47): Command Status, the trainer's reply to page 70. */
   | { kind: 'commandStatus'; lastCommand: number; sequence: number; status: CommandStatus; data: DataView }
   | { kind: 'other'; page: number };
+
+/** How the speed or temperature stands against what a calibration needs. 'na': not reported. */
+export type CalibrationCondition = 'na' | 'low' | 'ok' | 'high';
 
 export type CommandStatus = 'pass' | 'fail' | 'not-supported' | 'rejected' | 'pending' | 'uninitialized' | 'unknown';
 
@@ -42,6 +67,8 @@ const COMMAND_STATUS: Record<number, CommandStatus> = {
   4: 'pending',
   255: 'uninitialized',
 };
+
+const CALIBRATION_CONDITION: readonly CalibrationCondition[] = ['na', 'low', 'ok', 'high'];
 
 const TARGET_POWER_LIMIT: readonly TargetPowerLimit[] = ['ok', 'speed-too-low', 'speed-too-high', 'unknown'];
 
@@ -91,6 +118,37 @@ export function parseFecMessage(view: DataView): FecMessage | null {
         },
       };
     }
+    // Calibration pages. Layouts follow the ANT+ FE-C profile (pages 1 and 2) and
+    // are not yet checked against a Vortex: the raw bytes are logged to confirm.
+    case 0x02: {
+      const status = p.getUint8(1);
+      const conditions = p.getUint8(2);
+      const temp = p.getUint8(3);
+      const targetSpeed = p.getUint16(4, true);
+      const targetTime = p.getUint16(6, true);
+      return {
+        kind: 'calibrationProgress',
+        zeroOffsetPending: (status & 0x80) !== 0,
+        spinDownPending: (status & 0x40) !== 0,
+        temperatureCondition: CALIBRATION_CONDITION[(conditions >> 4) & 0x03]!,
+        speedCondition: CALIBRATION_CONDITION[(conditions >> 6) & 0x03]!,
+        temperature: temp === 0xff ? undefined : temp * 0.5 - 25,
+        targetSpeed: targetSpeed === 0xffff ? undefined : targetSpeed * 0.001,
+        targetSpinDownMs: targetTime === 0xffff ? undefined : targetTime,
+      };
+    }
+    case 0x01: {
+      const flags = p.getUint8(1);
+      const zeroOffset = p.getUint16(4, true);
+      const spinDownMs = p.getUint16(6, true);
+      return {
+        kind: 'calibrationResult',
+        zeroOffsetOk: (flags & 0x80) !== 0,
+        spinDownOk: (flags & 0x40) !== 0,
+        zeroOffset: zeroOffset === 0xffff ? undefined : zeroOffset,
+        spinDownMs: spinDownMs === 0xffff ? undefined : spinDownMs,
+      };
+    }
     case 0x47:
       return {
         kind: 'commandStatus',
@@ -111,6 +169,8 @@ export function fecToTrainerData(msg: FecMessage): TrainerData {
       return { speed: msg.speed, heartRate: msg.heartRate };
     case 'trainer':
       return { power: msg.power, cadence: msg.cadence };
+    case 'calibrationProgress':
+    case 'calibrationResult':
     case 'commandStatus':
     case 'other':
       return {};

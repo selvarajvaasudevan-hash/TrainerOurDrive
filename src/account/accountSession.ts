@@ -187,7 +187,8 @@ function applyProfile(remote: Profile): void {
   }
   const rider = useLive.getState().rider;
   if (remote.riderKg !== null && remote.bikeKg !== null && (remote.riderKg !== rider.riderKg || remote.bikeKg !== rider.bikeKg)) {
-    setRiderWeights({ riderKg: remote.riderKg, bikeKg: remote.bikeKg });
+    // The wheel size is per bike and stays on this browser.
+    setRiderWeights({ riderKg: remote.riderKg, bikeKg: remote.bikeKg, wheelMm: rider.wheelMm });
   }
   if (remote.difficulty !== null && remote.difficulty !== useRide.getState().difficulty) {
     setDifficulty(remote.difficulty);

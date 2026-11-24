@@ -1,7 +1,7 @@
 // Page layouts follow the ANT+ FE-C profile and Auuki src/ble/fec/messages.js (AGPL-3.0).
 // Differences from Auuki: reserved bytes are 0xFF as the profile requires (Auuki
 // writes 0x00), and rider/bike weight come from the user instead of a fixed 75 + 8 kg.
-import type { Bytes, RiderWeights } from '../types';
+import { type Bytes, DEFAULT_WHEEL_MM, type RiderWeights } from '../types';
 
 /**
  * Commands to a Tacx trainer go to characteristic fec3 as a whole ANT message:
@@ -15,6 +15,8 @@ const ANT_CHANNEL = 0x05;
 const RESERVED = 0xff;
 
 export const FEC_PAGE = {
+  calibrationRequest: 1,
+  calibrationProgress: 2,
   targetPower: 49,
   trackResistance: 51,
   userConfiguration: 55,
@@ -64,18 +66,35 @@ export function targetPowerPage(watts: number): Bytes {
 /**
  * Page 55 User Configuration.
  * Bytes 1-2 rider weight (0.01 kg). Byte 3 reserved. Byte 4: low nibble wheel
- * diameter offset (0xF = not set), high nibble = bike weight low 4 bits.
+ * diameter offset (0-9 mm), high nibble = bike weight low 4 bits.
  * Byte 5 bike weight high 8 bits (12-bit field, 0.05 kg). Byte 6 wheel
- * diameter (0.01 m). Byte 7 gear ratio (0x00 = not set).
+ * diameter in 0.01 m steps (the offset adds the last millimetres). Byte 7 gear
+ * ratio (0x00 = not set).
+ *
+ * The wheel is given as a circumference, as tyre tables and bike computers
+ * list it; the diameter sent is circumference / π (2096 mm → 667 mm).
  */
-export function userConfigurationPage({ riderKg, bikeKg }: RiderWeights, wheelDiameterM = 0.7): Bytes {
+export function userConfigurationPage({ riderKg, bikeKg, wheelMm = DEFAULT_WHEEL_MM }: RiderWeights): Bytes {
   const { bytes, view } = page(FEC_PAGE.userConfiguration);
   view.setUint16(1, clamp(Math.round(riderKg * 100), 0, 0xfffe), true);
   const bike = clamp(Math.round(bikeKg / 0.05), 0, 0xffe);
-  bytes[4] = ((bike & 0x0f) << 4) | 0x0f;
+  const diameterMm = clamp(Math.round(wheelMm / Math.PI), 0, 2540);
+  bytes[4] = ((bike & 0x0f) << 4) | (diameterMm % 10);
   bytes[5] = bike >> 4;
-  bytes[6] = clamp(Math.round(wheelDiameterM * 100), 0, 254);
+  bytes[6] = clamp(Math.floor(diameterMm / 10), 0, 254);
   bytes[7] = 0x00;
+  return bytes;
+}
+
+/**
+ * Page 1 Calibration Request: asks the trainer to start a spin-down
+ * calibration (bit 6 of byte 1; bit 7 would be a zero-offset calibration). The
+ * trainer then sends page 2 while it runs and page 1 with the result.
+ * Layout from the ANT+ FE-C profile; not yet checked against a Vortex.
+ */
+export function spinDownRequestPage(): Bytes {
+  const { bytes } = page(FEC_PAGE.calibrationRequest);
+  bytes[1] = 0x40;
   return bytes;
 }
 

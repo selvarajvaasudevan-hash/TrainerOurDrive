@@ -6,7 +6,9 @@ import { saveFile } from '@/record/download';
 import { encodeFit, fitFileName } from '@/record/fitEncoder';
 import { type Recording, RideRecorder, summarize } from '@/record/recording';
 import { loadRecording, saveRecording } from '@/record/storage';
+import { groupAssist } from '@/room/keepTogether';
 import { type Route, pointAt } from '@/route/route';
+import { useRoom } from '@/store/room';
 import { physicsParams } from './physics';
 import { RideEngine, type RideSnapshot } from './rideEngine';
 import { closeRideView, openRideView } from './rideView';
@@ -47,11 +49,19 @@ function currentPower(now: number): number {
   return fresh(live().power, now) ?? 0;
 }
 
+/** The keep-together pull for this moment; 0 outside a room or when the host has it off. */
+function groupAssistNow(now: number, power: number): number {
+  const r = useRoom.getState();
+  if (!engine || r.status !== 'joined' || !r.together) return 0;
+  return groupAssist(engine.snapshot.distance, power, Object.values(r.peers), now);
+}
+
 function tick(): void {
   if (!engine) return;
   const now = Date.now();
   const before = engine.snapshot.status;
-  const snap = engine.tick(now, currentPower(now));
+  const power = currentPower(now);
+  const snap = engine.tick(now, power, groupAssistNow(now, power));
   if (before === 'riding') record(now, snap);
   publish(snap);
   if (before === 'riding' && snap.status === 'finished') stopRide();

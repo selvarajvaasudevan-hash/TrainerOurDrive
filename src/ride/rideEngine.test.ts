@@ -60,6 +60,26 @@ describe('RideEngine', () => {
     expect(full.snapshot.climbed).toBeGreaterThan(10);
   });
 
+  it('adds a group assist to the speed and distance, and never goes below zero', () => {
+    const plain = new RideEngine(route(), params, 1);
+    const boosted = new RideEngine(route(), params, 1);
+    const slowed = new RideEngine(route(), params, 1);
+    let t = 0;
+    for (const e of [plain, boosted, slowed]) e.start(t);
+    for (let i = 0; i < 40; i++) {
+      t += 250;
+      plain.tick(t, 200, 0);
+      boosted.tick(t, 200, 1.5);
+      slowed.tick(t, 200, -50);
+    }
+    expect(boosted.snapshot.assist).toBeCloseTo(1.5);
+    expect(boosted.snapshot.speed).toBeCloseTo(plain.snapshot.speed + 1.5);
+    expect(boosted.snapshot.distance).toBeGreaterThan(plain.snapshot.distance + 10);
+    expect(slowed.snapshot.speed).toBe(0);
+    expect(slowed.snapshot.distance).toBe(0);
+    expect(plain.snapshot.assist).toBe(0);
+  });
+
   it('pauses the clock and stops the rider', () => {
     const e = new RideEngine(route(), params, 1);
     e.start(0);

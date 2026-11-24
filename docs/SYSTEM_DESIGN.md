@@ -246,9 +246,33 @@ UI:           RoomCard (code, invite link, rider list with gaps, Start group rid
 - No server-side authority; it's a friends-only app, so clients are trusted
   (e.g. anyone can claim to be host).
 
-**Planned after M4: "keep together" mode.** The room uses one shared distance
-(the group's leader or average). Each rider still gets resistance from their own
-gradient, but speed doesn't separate riders with different FTPs.
+### Keep together
+
+The host can switch on **Keep together** for the room (a checkbox; the flag
+travels in the host's presence data, so late joiners get it). It's an elastic
+pull toward the group's centre, like Zwift's "Keep Everyone Together" (`room/keepTogether.ts`):
+
+```
+assist = PULL_GAIN (0.05 /s) × (metres from the group's centre, minus a 5 m deadband)
+         capped at ±3 m/s;  added to the physics speed, never below 0
+```
+
+- **Centre** = mean distance of me and the other riders who are `riding` and
+  not stale, each extrapolated from their last update (≤ 2 s). A rider's weight
+  fades from 1 at 350 m to 0 at 500 m, so dropped or late riders don't pull
+  (and nothing jumps as someone drifts out of range).
+- **Effect:** two riders whose own speeds differ by Δv settle about Δv / 0.05
+  apart (1 m/s ≈ 20 m) instead of the gap growing; power still decides who
+  leads. The simulation test shows 250 W vs 150 W on the flat staying about
+  25 m apart over 5 minutes, against 500+ m without the pull.
+- **Boost needs pedalling:** it scales from 0 at 0 W to full at 100 W, so a
+  stopped rider isn't towed along. The slowdown always applies.
+- **Everyone works it out alone** from the 1 Hz states they already receive; no
+  server. Each rider still feels the gradient at their own position.
+- **Reported speed** (tiles, .FIT, other riders' view) includes the assist; the
+  ride snapshot also carries `assist`, shown in the full-screen riders panel.
+- **Not done:** a rider who's far ahead can't be caught up by a boost alone
+  (beyond 500 m they're simply a separate group).
 
 ## Accounts and saved rides (M5)
 

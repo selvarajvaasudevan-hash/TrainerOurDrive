@@ -122,6 +122,7 @@ function StatsBar({ route, ride }: { route: Route; ride: RideSnapshot }) {
 
 function RidersPanel({ ride }: { ride: RideSnapshot }) {
   const joined = useRoom((s) => s.status === 'joined');
+  const together = useRoom((s) => s.together);
   const members = useRoom((s) => s.members);
   const peers = useRoom((s) => s.peers);
   const myId = useRoom((s) => s.myId);
@@ -150,6 +151,13 @@ function RidersPanel({ ride }: { ride: RideSnapshot }) {
   return (
     <aside className="ride-view__riders glass" aria-label="Riders">
       <h3>Riders</h3>
+      {together && (
+        <p className="rv-together small">
+          Keep together on
+          {Math.abs(ride.assist) >= 0.05 &&
+            ` · ${ride.assist > 0 ? 'boost +' : 'slowed '}${Math.abs(ride.assist * 3.6).toFixed(1)} km/h`}
+        </p>
+      )}
       <ol>
         {rows.map((r) => (
           <li key={r.id} className={r.me ? 'rv-rider rv-rider--me' : r.stale ? 'rv-rider rv-rider--stale' : 'rv-rider'}>

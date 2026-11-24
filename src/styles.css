@@ -703,6 +703,33 @@ body.ride-view-open {
   }
 }
 
+.room-together {
+  display: grid;
+  gap: 4px;
+}
+
+.room-together p {
+  margin: 0;
+}
+
+.room-together__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.room-together__toggle input {
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+}
+
+.rv-together {
+  margin: 0 0 6px;
+  color: var(--accent);
+}
+
 /* Account */
 .account-card,
 .account-form,

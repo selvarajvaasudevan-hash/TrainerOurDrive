@@ -30,6 +30,8 @@ export interface Member {
   id: string;
   name: string;
   host: boolean;
+  /** Host only: the room has keep-together switched on. */
+  together?: boolean;
 }
 
 const STATUSES: readonly RiderStatus[] = ['idle', 'ready', 'riding', 'paused', 'finished'];
@@ -73,7 +75,9 @@ export function parseMember(meta: unknown): Member | null {
   if (typeof meta !== 'object' || meta === null) return null;
   const m = meta as Record<string, unknown>;
   if (typeof m.id !== 'string' || m.id.length === 0 || m.id.length > 64) return null;
-  return { id: m.id, name: cleanName(m.name), host: m.host === true };
+  const host = m.host === true;
+  // Only the host's flag means anything.
+  return { id: m.id, name: cleanName(m.name), host, ...(host && m.together === true ? { together: true } : {}) };
 }
 
 export const isStale = (peer: Peer, now: number): boolean => now - peer.receivedAt > STALE_PEER_MS;

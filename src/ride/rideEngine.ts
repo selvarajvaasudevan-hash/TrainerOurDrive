@@ -7,8 +7,10 @@ export interface RideSnapshot {
   status: RideStatus;
   /** Distance ridden along the route, m. */
   distance: number;
-  /** Simulated (virtual) speed, m/s. */
+  /** Simulated (virtual) speed, m/s, including any group assist. */
   speed: number;
+  /** Keep-together correction included in `speed`, m/s (+ boost, − slowed); 0 outside a group. */
+  assist: number;
   /** Time spent riding (not paused), ms. */
   movingMs: number;
   /** Route grade under the rider, %. */
@@ -44,6 +46,8 @@ const round1 = (v: number) => Math.round(v * 10) / 10 || 0; // `|| 0` turns -0 i
 export class RideEngine {
   private state: RideSnapshot;
   private lastAt: number | null = null;
+  /** The speed the physics gives for the rider's power, before group assist. */
+  private v = 0;
 
   constructor(
     readonly route: Route,
@@ -54,6 +58,7 @@ export class RideEngine {
       status: 'ready',
       distance: 0,
       speed: 0,
+      assist: 0,
       movingMs: 0,
       routeGrade: gradeAt(route, 0),
       trainerGrade: 0,
@@ -77,6 +82,8 @@ export class RideEngine {
     if (this.state.status !== 'riding') return;
     this.state.status = 'paused';
     this.state.speed = 0;
+    this.state.assist = 0;
+    this.v = 0;
     this.lastAt = null;
   }
 
@@ -84,6 +91,8 @@ export class RideEngine {
   finish(): void {
     this.state.status = 'finished';
     this.state.speed = 0;
+    this.state.assist = 0;
+    this.v = 0;
     this.state.trainerGrade = 0;
     this.lastAt = null;
   }
@@ -99,8 +108,12 @@ export class RideEngine {
     }
   }
 
-  /** Advances the ride to `now` with the rider producing `power` watts. */
-  tick(now: number, power: number): RideSnapshot {
+  /**
+   * Advances the ride to `now` with the rider producing `power` watts.
+   * `assist` is the keep-together correction in m/s added to the physics
+   * speed (see room/keepTogether.ts); speed never goes below zero.
+   */
+  tick(now: number, power: number, assist = 0): RideSnapshot {
     if (this.state.status !== 'riding' || this.lastAt === null) return this.snapshot;
 
     const gapS = (now - this.lastAt) / 1000;
@@ -114,16 +127,19 @@ export class RideEngine {
       const h = Math.min(STEP_S, remaining);
       remaining -= h;
       const grade = gradeAt(this.route, s.distance);
-      const v1 = stepSpeed(s.speed, power, grade, h, this.params);
+      const v1 = stepSpeed(this.v, power, grade, h, this.params);
       const eleBefore = elevationAt(this.route, s.distance);
-      s.distance = Math.min(total, s.distance + ((s.speed + v1) / 2) * h);
+      const moved = (Math.max(0, this.v + assist) + Math.max(0, v1 + assist)) / 2;
+      s.distance = Math.min(total, s.distance + moved * h);
       const rise = elevationAt(this.route, s.distance) - eleBefore;
       if (rise > 0) s.climbed += rise;
-      s.speed = v1;
+      this.v = v1;
       s.energyJ += Math.max(0, power) * h;
       s.movingMs += h * 1000;
     }
 
+    s.speed = Math.max(0, this.v + assist);
+    s.assist = s.speed - this.v;
     s.routeGrade = round1(gradeAt(this.route, s.distance));
     if (s.distance >= total) {
       this.finish();

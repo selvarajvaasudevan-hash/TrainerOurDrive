@@ -138,6 +138,17 @@ export async function leaveRoom(): Promise<void> {
   await leaving?.leave().catch(() => undefined);
 }
 
+/** Host only: turns keep-together on or off for everyone in the room. */
+export async function setKeepTogether(on: boolean): Promise<void> {
+  if (!channel || !room().isHost) return;
+  try {
+    await channel.setTogether(on);
+    // Presence echoes back to every member, me included, which updates the store.
+  } catch (err) {
+    room().patch({ error: errorText(err) });
+  }
+}
+
 /** Host only: starts everyone's ride after a countdown. */
 export function startGroupRide(): void {
   if (!channel || !room().isHost) return;

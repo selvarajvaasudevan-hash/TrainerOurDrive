@@ -33,6 +33,8 @@ interface RoomState {
   code: string | null;
   isHost: boolean;
   members: Member[];
+  /** The host has keep-together on (pulls the group closer). */
+  together: boolean;
   /** Other riders' latest states, by id. */
   peers: Record<string, Peer>;
   /** Local clock time the group ride starts, while a countdown runs. */
@@ -55,6 +57,7 @@ export const useRoom = create<RoomState>()((set) => ({
   code: null,
   isHost: false,
   members: [],
+  together: false,
   peers: {},
   countdownEndsAt: null,
   error: null,
@@ -67,10 +70,20 @@ export const useRoom = create<RoomState>()((set) => ({
   setMembers: (members) =>
     set((s) => ({
       members,
+      together: members.find((m) => m.host)?.together === true,
       peers: Object.fromEntries(Object.entries(s.peers).filter(([id]) => members.some((m) => m.id === id))),
     })),
   reset: () =>
-    set({ status: 'idle', code: null, isHost: false, members: [], peers: {}, countdownEndsAt: null, notice: null }),
+    set({
+      status: 'idle',
+      code: null,
+      isHost: false,
+      members: [],
+      together: false,
+      peers: {},
+      countdownEndsAt: null,
+      notice: null,
+    }),
 }));
 
 export const displayName = (name: string): string => cleanName(name);

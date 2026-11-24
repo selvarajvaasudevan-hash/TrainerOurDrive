@@ -200,6 +200,11 @@ link on the same or another device and you're signed in (no password).
    their rides start together. Joining late? Press **Start ride** yourself.
 5. The map and elevation profile show everyone; the rider list shows distance,
    gap (distance and seconds at your speed), W/kg and heart rate.
+6. **Keep together** (host's checkbox): the leader is slowed a little and
+   riders behind get a small boost (up to about 11 km/h), so mixed-strength
+   groups stay within a few tens of metres instead of splitting. Your power
+   still decides who leads. The full-screen riders panel shows "boost" or
+   "slowed" while it's working. Off by default.
 
 To try it alone, open the page in two tabs (or two browsers): each tab is a
 separate rider. Only one tab can hold the trainer, but the other can still

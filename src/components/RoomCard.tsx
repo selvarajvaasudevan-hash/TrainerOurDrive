@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNow } from '@/hooks/useNow';
 import { describeGap, isStale, type Member, type Peer, type RiderStatus } from '@/room/peers';
 import { roomCodeFromUrl } from '@/room/roomCode';
-import { COUNTDOWN_MS, createAndJoin, joinRoom, leaveRoom, myState, startGroupRide } from '@/room/roomSession';
+import { COUNTDOWN_MS, createAndJoin, joinRoom, leaveRoom, myState, setKeepTogether, startGroupRide } from '@/room/roomSession';
 import { roomsConfigured } from '@/room/supabase';
 import { useRide } from '@/store/ride';
 import { useRoom } from '@/store/room';
@@ -120,6 +120,7 @@ function InRoom() {
   const myId = useRoom((s) => s.myId);
   const countdownEndsAt = useRoom((s) => s.countdownEndsAt);
   const notice = useRoom((s) => s.notice);
+  const together = useRoom((s) => s.together);
   const ride = useRide((s) => s.ride);
   const now = useNow(250);
   const [copied, setCopied] = useState(false);
@@ -159,6 +160,22 @@ function InRoom() {
       {notice && secondsLeft === null && <p className="small">{notice}</p>}
 
       <RiderList members={members} peers={peers} myId={myId} me={me} now={now} />
+
+      <div className="room-together">
+        {isHost ? (
+          <label className="room-together__toggle">
+            <input type="checkbox" checked={together} onChange={(e) => void setKeepTogether(e.target.checked)} />
+            <span>Keep together</span>
+          </label>
+        ) : (
+          <span className="room-together__toggle">Keep together: {together ? 'on' : 'off'} (set by the host)</span>
+        )}
+        <p className="muted small">
+          {together
+            ? 'On: whoever is ahead is slowed a little and whoever is behind gets a small boost, so the group stays within sight. Your power still decides who leads.'
+            : 'Off: everyone rides at the speed their own power gives, so stronger riders pull ahead.'}
+        </p>
+      </div>
 
       <div className="button-row">
         {isHost && (

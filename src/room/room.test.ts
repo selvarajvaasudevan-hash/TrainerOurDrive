@@ -75,6 +75,9 @@ describe('rider messages from other browsers', () => {
     expect(parseMember({ id: 'a', name: '', host: true })).toEqual({ id: 'a', name: 'Rider', host: true });
     expect(parseMember({ id: 'a', name: 'B', host: 'yes' })).toEqual({ id: 'a', name: 'B', host: false });
     expect(parseMember({ name: 'no id' })).toBeNull();
+    // Keep-together only counts when it comes from the host.
+    expect(parseMember({ id: 'h', name: 'H', host: true, together: true })).toEqual({ id: 'h', name: 'H', host: true, together: true });
+    expect(parseMember({ id: 'g', name: 'G', host: false, together: true })).toEqual({ id: 'g', name: 'G', host: false });
   });
 });
 

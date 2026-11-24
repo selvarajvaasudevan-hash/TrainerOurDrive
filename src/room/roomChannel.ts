@@ -30,7 +30,7 @@ export class RoomChannel {
   constructor(
     private readonly db: SupabaseClient,
     readonly code: string,
-    private readonly me: Member,
+    private me: Member,
     private readonly events: RoomChannelEvents,
   ) {}
 
@@ -88,6 +88,13 @@ export class RoomChannel {
       if (m && !out.some((o) => o.id === m.id)) out.push(m);
     }
     return out;
+  }
+
+  /** Host only: switches keep-together for the room. It travels in the host's presence, so late joiners get it too. */
+  async setTogether(on: boolean): Promise<void> {
+    if (!this.me.host) return;
+    this.me = { ...this.me, together: on };
+    await this.channel?.track({ ...this.me });
   }
 
   sendState(state: RiderState): void {

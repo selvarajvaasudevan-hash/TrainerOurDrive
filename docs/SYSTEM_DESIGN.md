@@ -252,7 +252,7 @@ gradient, but speed doesn't separate riders with different FTPs.
 | **M1** ✓ | Connect trainer + HR, live data, Vercel deploy | A Vortex shows live watts on the deployed site |
 | **M2** ✓ | Trainer control: grade simulation, then ERG | A manual grade slider changes resistance on the Vortex |
 | **M3** ✓ | Solo ride on a GPX route | Ride a GPX with elevation profile, speed from physics, auto grade |
-| M4 | Group room | Two riders in different houses see each other move on one route |
+| **M4** ✓ | Group room | Two riders in different houses see each other move on one route |
 | M5 | Accounts and saved rides | Ride saved to Supabase, exported .FIT uploads to Strava |
 
 ## Risks

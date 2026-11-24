@@ -118,8 +118,8 @@ export function parseFecMessage(view: DataView): FecMessage | null {
         },
       };
     }
-    // Calibration pages. Layouts follow the ANT+ FE-C profile (pages 1 and 2) and
-    // are not yet checked against a Vortex: the raw bytes are logged to confirm.
+    // Calibration pages 2 (in progress) and 1 (result). Field order cross-checked
+    // against Tacx's BLE example app; the raw bytes are logged to confirm on a Vortex.
     case 0x02: {
       const status = p.getUint8(1);
       const conditions = p.getUint8(2);
@@ -128,8 +128,9 @@ export function parseFecMessage(view: DataView): FecMessage | null {
       const targetTime = p.getUint16(6, true);
       return {
         kind: 'calibrationProgress',
-        zeroOffsetPending: (status & 0x80) !== 0,
-        spinDownPending: (status & 0x40) !== 0,
+        // Bit 7 spin-down, bit 6 zero offset (the same order as the request).
+        spinDownPending: (status & 0x80) !== 0,
+        zeroOffsetPending: (status & 0x40) !== 0,
         temperatureCondition: CALIBRATION_CONDITION[(conditions >> 4) & 0x03]!,
         speedCondition: CALIBRATION_CONDITION[(conditions >> 6) & 0x03]!,
         temperature: temp === 0xff ? undefined : temp * 0.5 - 25,
@@ -143,8 +144,8 @@ export function parseFecMessage(view: DataView): FecMessage | null {
       const spinDownMs = p.getUint16(6, true);
       return {
         kind: 'calibrationResult',
-        zeroOffsetOk: (flags & 0x80) !== 0,
-        spinDownOk: (flags & 0x40) !== 0,
+        spinDownOk: (flags & 0x80) !== 0,
+        zeroOffsetOk: (flags & 0x40) !== 0,
         zeroOffset: zeroOffset === 0xffff ? undefined : zeroOffset,
         spinDownMs: spinDownMs === 0xffff ? undefined : spinDownMs,
       };

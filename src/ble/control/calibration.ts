@@ -55,9 +55,11 @@ type Result = Extract<FecMessage, { kind: 'calibrationResult' }>;
 const kmh = (mps: number | undefined, fallback: number | null): number | null =>
   mps !== undefined && mps > 2 && mps < 25 ? Math.round(mps * 3.6 * 10) / 10 : fallback;
 
+// We only ever request a spin-down, so any pending or successful calibration
+// the trainer reports is ours. Accepting either flag also keeps this working
+// if the two flag bits turn out to be the other way round on some firmware.
 function onProgress(s: CalibrationState, m: Progress): CalibrationState {
-  // Page 2 for a zero-offset calibration isn't ours.
-  if (!m.spinDownPending) return s;
+  if (!m.spinDownPending && !m.zeroOffsetPending) return s;
   const wanted: CalibrationPhase = m.speedCondition === 'ok' ? 'coast' : 'speedUp';
   return {
     ...s,
@@ -68,7 +70,7 @@ function onProgress(s: CalibrationState, m: Progress): CalibrationState {
 }
 
 function onResult(s: CalibrationState, m: Result): CalibrationState {
-  if (m.spinDownOk) {
+  if (m.spinDownOk || m.zeroOffsetOk) {
     return { ...s, phase: 'done', spinDownMs: m.spinDownMs ?? null, message: null };
   }
   return failedCalibration(

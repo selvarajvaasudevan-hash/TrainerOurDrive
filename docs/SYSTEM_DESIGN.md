@@ -132,13 +132,21 @@ UI (ControlCard) → devices.ts → TrainerConnection.setTarget()
 
 | | Page | Content |
 |---|---|---|
-| we send | 1 (0x01) | byte 1 = 0x40: spin-down calibration request (0x80 would be zero offset) |
-| trainer sends while it runs | 2 (0x02) | byte 1 bit 6 spin-down pending; byte 2 bits 6-7 speed condition, bits 4-5 temperature condition (0 n/a, 1 low, 2 ok, 3 high); byte 3 temperature (0.5 °C, −25 °C offset); bytes 4-5 target speed (0.001 m/s); bytes 6-7 target spin-down time (ms) |
-| trainer sends at the end | 1 (0x01) | byte 1 bit 6 spin-down success, bit 7 zero-offset success; bytes 6-7 measured spin-down time (ms) |
+| we send | 1 (0x01) | byte 1 = 0x80: spin-down request (bit 7; bit 6 = zero offset, which a Vortex lacks); byte 2 = 0x00; bytes 3-7 = 0xFF |
+| trainer sends while it runs | 2 (0x02) | byte 1 bit 7 spin-down pending, bit 6 zero-offset pending; byte 2 bits 6-7 speed condition, bits 4-5 temperature condition (0 n/a, 1 low, 2 ok, 3 high); byte 3 temperature (0.5 °C, −25 °C offset); bytes 4-5 target speed (0.001 m/s); bytes 6-7 target spin-down time (ms) |
+| trainer sends at the end | 1 (0x01) | byte 1 bit 7 spin-down success, bit 6 zero-offset success; bytes 6-7 measured spin-down time (ms) |
 
-- **Unverified:** Auuki has no FE-C calibration, so these layouts come from the
-  ANT+ FE-C profile as I remember it, not from a source on disk or a Vortex.
-  The raw pages are logged (`calibration page N: …`, ≤ 1/s) to confirm or fix.
+- **First attempt failed, and why.** The first version sent bit 6 (zero offset)
+  instead of bit 7, from memory of the spec, and read the response flags the
+  wrong way round. The Vortex never answered (five requests, no page 1 or 2).
+  The request is now taken from Tacx's own BLE example app
+  ([abellono/tacx-ios-bluetooth-example](https://github.com/abellono/tacx-ios-bluetooth-example),
+  `sendCalibrationRequestForSpinDown`), which ran spin-downs on a Vortex over
+  FE-C-over-BLE (it notes 32 km/h as the Vortex's target speed in 2015). That
+  is documented evidence, but our fixed version hasn't yet been run on the Vortex.
+- **Tolerant by design:** only a spin-down is ever requested, so the state
+  machine accepts either pending/success flag as ours.
+- The raw pages are logged (`calibration page N: …`, ≤ 1/s) to confirm or fix.
 - **State machine** (`requested → speedUp → coast → done | failed`) only moves
   forward: while coasting the wheel slows, so the trainer's speed condition may
   drop back to "too low"; the rider must not be told to pedal again.

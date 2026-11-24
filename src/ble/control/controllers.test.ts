@@ -172,7 +172,7 @@ describe('FecController', () => {
     const fec = new FecController(characteristic, { riderKg: 75, bikeKg: 9 }, ev);
     await fec.requestSpinDown();
     expect(writes).toHaveLength(1);
-    expect(writes[0]!.slice(4, 12)).toEqual([0x01, 0x40, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+    expect(writes[0]!.slice(4, 12)).toEqual([0x01, 0x80, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff]);
     expect(ev.onLog).toHaveBeenCalledWith('info', expect.stringContaining('spin-down calibration request'));
   });
 

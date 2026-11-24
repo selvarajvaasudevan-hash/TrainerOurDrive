@@ -88,13 +88,18 @@ export function userConfigurationPage({ riderKg, bikeKg, wheelMm = DEFAULT_WHEEL
 
 /**
  * Page 1 Calibration Request: asks the trainer to start a spin-down
- * calibration (bit 6 of byte 1; bit 7 would be a zero-offset calibration). The
+ * calibration. Byte 1: bit 7 = spin-down, bit 6 = zero offset (a power-meter
+ * calibration that a Vortex doesn't have). Byte 2 is 0x00, the rest 0xFF. The
  * trainer then sends page 2 while it runs and page 1 with the result.
- * Layout from the ANT+ FE-C profile; not yet checked against a Vortex.
+ *
+ * Matches the request in Tacx's own BLE example app (abellono/tacx-ios-bluetooth-example,
+ * `sendCalibrationRequestForSpinDown`), which ran spin-downs on a Vortex. An
+ * earlier version here set bit 6, which got no reply from the trainer.
  */
 export function spinDownRequestPage(): Bytes {
   const { bytes } = page(FEC_PAGE.calibrationRequest);
-  bytes[1] = 0x40;
+  bytes[1] = 0x80;
+  bytes[2] = 0x00;
   return bytes;
 }
 

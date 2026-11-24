@@ -147,16 +147,17 @@ The **Calibrate the trainer** card runs a spin-down over FE-C, as the Tacx app d
 
 1. Fit the trainer tyre at its usual pressure and warm up for about 10 minutes.
 2. Press **Start spin-down**. The app puts the trainer on a flat road and asks
-   it to start; the card shows the speed to reach (the trainer sets it, usually
-   around 35 km/h) and your current speed.
+   it to start; the card shows the speed to reach (the trainer sets it; Tacx's
+   own example app notes 32 km/h for a Vortex) and your current speed.
 3. When the card says **Stop pedalling**, let the wheel coast without touching
    the pedals. The trainer times the slowdown.
 4. The card reports the result, and whether the trainer still asks for calibration.
 
-This follows the ANT+ FE-C profile (pages 1 and 2) from the spec as I remember
-it, and hasn't been checked against a Vortex. The pages are logged as
-`calibration page 1/2: …` in **Diagnostics → Log**, so if the card says the
-trainer didn't answer, or acts oddly, send those lines. The Tacx Training app
+The request matches Tacx's own BLE example app (FE-C pages 1 and 2). An earlier
+version sent the wrong flag and the Vortex never answered; this one hasn't been
+run on a Vortex yet. The pages are logged as `calibration page 1/2: …` in
+**Diagnostics → Log**, so if the card says the trainer didn't answer, or acts
+oddly, send those lines. The Tacx Training app
 still works as before. Calibration is unavailable during a ride and over FTMS.
 
 ## Deploy to Vercel

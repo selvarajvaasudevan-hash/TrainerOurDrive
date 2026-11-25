@@ -223,6 +223,50 @@ trainer power (store, or 0 if > 3 s stale)
   ride switches control to Off.
 - **Not in M3:** a map and other riders (M4), saving rides to an account (M5).
 
+### Start and pause by pedalling
+
+`ride/autoPedal.ts` (pure, timestamp-driven) decides; `ride/autoRide.ts` acts,
+checking every 500 ms and on every power reading (readings keep arriving in a
+background tab, where timers are throttled). Setting: `useRide.autoStart`, on by default.
+
+| | Rule |
+|---|---|
+| Pedalling | fresh power ≥ 20 W or cadence ≥ 25 rpm; dips under 0.8 s are ignored |
+| Start / resume | pedalling for 2 s, **armed** only after the rider was seen still for 1.5 s since the ride last changed state |
+| Pause | riding, power < 5 W and cadence < 5 rpm for 5 s, **unless** descending (route grade ≤ −1.5 %) with the bike still moving |
+| Never | start from `finished`; restart straight after a manual pause or a finish while still pedalling |
+
+- **Why not wait for the simulated bike to stop:** with rolling resistance of
+  about 0.04 m/s² it coasts for a minute or more on the flat, so the pause would
+  be that late. Descending is the one case where 0 W is normal riding.
+- **Stale readings count as stopped** (no data for 3 s), so a dropped trainer
+  also pauses; a reconnected rider resumes by pedalling.
+- **Rooms** (decided with the user): before anyone is riding, only the host's
+  pedalling does something, and it calls `startGroupRide()` — the existing
+  countdown, which always owns the start (nothing happens while
+  `countdownEndsAt` is set). Non-hosts wait for it. Once another rider is
+  `riding` (and not stale), any rider's pedalling starts their own ride.
+  Pause/resume are the same everywhere.
+- **Unsaved-ride guard:** auto-start won't replace a ride that exists only in
+  this browser (`lastRideUnsaved`: ≥ 60 samples, not downloaded, not saved to the
+  account). The manual Start button asks instead; a ride saved to the account no
+  longer triggers the manual warning either.
+- A resume by pedalling doesn't re-open the full-screen view if it was closed.
+
+### Finish sequence
+
+Reaching the end of the route no longer slams everything shut.
+`completeRide()` (in `rideSession.ts`) stops recording, saves the ride (so the
+account upload starts at once) and sets the trainer flat, but keeps the
+full-screen view open with a banner (`FinishBanner`): from 200 m out a
+"Finish line in N m" strip (updated every 10 m), then at the line a summary
+(distance, moving time, average speed and power, climbed) with a 10 s countdown
+and **Stop now**. The summary is captured at the line, so loading another route
+can't change it. The countdown ends in `dismissFinish()` (closes the view);
+**Stop now** is `finishRide()`, which does the same at once; **Ride again**
+(`startRide`) cancels the timer. A manual **End ride** still stops immediately.
+Other riders see this rider as `finished` from the line.
+
 ### .FIT export (pulled forward from M5)
 
 - `record/recording.ts` takes one sample per wall-clock second while riding

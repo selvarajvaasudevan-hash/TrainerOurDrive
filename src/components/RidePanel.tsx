@@ -13,11 +13,13 @@ import {
 } from '@/ride/rideSession';
 import type { RideSnapshot } from '@/ride/rideEngine';
 import { useLive } from '@/store/live';
-import { rideInProgress, useRide } from '@/store/ride';
+import { lastRideUnsaved } from '@/record/recording';
+import { rideInProgress, saveAutoStart, useRide } from '@/store/ride';
 import { useOtherRiders } from '@/hooks/useOtherRiders';
 import { openRideView } from '@/ride/rideView';
 import { useRoom } from '@/store/room';
 import { ElevationProfile } from './ElevationProfile';
+import { FinishBanner } from './FinishBanner';
 import { RouteMap } from './RouteMap';
 
 export function formatTime(ms: number): string {
@@ -57,6 +59,8 @@ export function RidePanel() {
         </p>
       )}
 
+      {!viewOpen && <FinishBanner />}
+
       {route && ride && (
         <>
           <RouteSummary route={route} />
@@ -66,6 +70,7 @@ export function RidePanel() {
           <ElevationProfile route={route} distance={ride.distance} others={others} />
           <RideTiles route={route} ride={ride} />
           <DifficultyField />
+          <AutoStartField />
           <RideControls ride={ride} />
         </>
       )}
@@ -235,9 +240,62 @@ function LastRide() {
   );
 }
 
+export function AutoStartField() {
+  const autoStart = useRide((s) => s.autoStart);
+  return (
+    <label className="auto-start">
+      <input
+        type="checkbox"
+        checked={autoStart}
+        onChange={(e) => {
+          useRide.getState().setAutoStart(e.target.checked);
+          saveAutoStart(e.target.checked);
+        }}
+      />
+      <span>
+        Start and pause by pedalling
+        <span className="muted small"> — start by pedalling, pause when you stop, resume when you pedal again.</span>
+      </span>
+    </label>
+  );
+}
+
+export interface AutoHintContext {
+  connected: boolean;
+  autoStart: boolean;
+  autoPaused: boolean;
+  inRoom: boolean;
+  isHost: boolean;
+  unsaved: boolean;
+}
+
+/** What pedalling will do right now, or why it won't. */
+export function autoHint(status: RideSnapshot['status'], opts: AutoHintContext): string | null {
+  if (!opts.autoStart || !opts.connected) return null;
+  if (status === 'paused') {
+    return opts.autoPaused
+      ? 'Paused because you stopped pedalling. Pedal to carry on.'
+      : 'Paused. Press Resume, or stop for a moment and pedal to resume.';
+  }
+  if (status !== 'ready') return null;
+  if (opts.unsaved) {
+    return 'Auto-start is waiting: your last ride is only in this browser. Download it or save it to your account, or press Start ride.';
+  }
+  if (!opts.inRoom) return 'Start pedalling and the ride starts by itself.';
+  return opts.isHost
+    ? "Start pedalling to begin the group countdown. If others are already riding, you'll join them instead."
+    : "Waiting for the host's countdown. If the group has already gone, start pedalling to join.";
+}
+
 function RideControls({ ride }: { ride: RideSnapshot }) {
   const trainer = useLive((s) => s.trainer);
   const connected = trainer.status === 'connected' || trainer.status === 'reconnecting';
+  const autoStart = useRide((s) => s.autoStart);
+  const autoPaused = useRide((s) => s.autoPaused);
+  const unsaved = useRide((s) => lastRideUnsaved(s.lastRide));
+  const inRoom = useRoom((s) => s.status === 'joined');
+  const isHost = useRoom((s) => s.isHost);
+  const hint = autoHint(ride.status, { connected, autoStart, autoPaused, inRoom, isHost, unsaved });
 
   return (
     <div className="ride-controls">
@@ -249,9 +307,10 @@ function RideControls({ ride }: { ride: RideSnapshot }) {
           Read-only connection: the ride works, but the trainer won't follow the grade.
         </p>
       )}
+      {hint && <p className="small" role="status">{hint}</p>}
       <div className="button-row">
         {ride.status === 'riding' && (
-          <button type="button" className="btn" onClick={pauseRide}>
+          <button type="button" className="btn" onClick={() => pauseRide()}>
             Pause
           </button>
         )}

@@ -1,10 +1,10 @@
 import { STALE_AFTER_MS } from '@/config';
 import { setControlMode, setRouteGrade } from '@/ble/devices';
 import { useLive } from '@/store/live';
-import { saveDifficulty, useRide } from '@/store/ride';
+import { type FinishSummary, saveDifficulty, useRide } from '@/store/ride';
 import { saveFile } from '@/record/download';
 import { encodeFit, fitFileName } from '@/record/fitEncoder';
-import { type Recording, RideRecorder, summarize } from '@/record/recording';
+import { type Recording, RideRecorder, lastRideUnsaved, summarize } from '@/record/recording';
 import { loadRecording, saveRecording } from '@/record/storage';
 import { groupAssist } from '@/room/keepTogether';
 import { type Route, pointAt } from '@/route/route';
@@ -37,6 +37,12 @@ let samplesSinceSave = 0;
 /** Save the recording to the browser this often while riding, in samples (seconds). */
 const SAVE_EVERY = 30;
 
+/** How long the finish banner counts down before the ride view closes, ms. */
+export const FINISH_COUNTDOWN_MS = 10_000;
+/** The finish banner starts warning this far from the line, m. */
+export const APPROACH_M = 200;
+let finishTimer: ReturnType<typeof setTimeout> | null = null;
+
 const live = () => useLive.getState();
 const ride = () => useRide.getState();
 
@@ -64,7 +70,7 @@ function tick(): void {
   const snap = engine.tick(now, power, groupAssistNow(now, power));
   if (before === 'riding') record(now, snap);
   publish(snap);
-  if (before === 'riding' && snap.status === 'finished') stopRide();
+  if (before === 'riding' && snap.status === 'finished') completeRide();
 }
 
 function record(now: number, snap: RideSnapshot): void {
@@ -105,6 +111,22 @@ function publish(snap: RideSnapshot): void {
   if (snap.status === 'riding' && snap.trainerGrade !== lastSentGrade) {
     lastSentGrade = snap.trainerGrade;
     setRouteGrade(snap.trainerGrade);
+  }
+  updateApproach(snap);
+}
+
+/** Warns "finish line in N m" over the last stretch. Updates every 10 m, not every tick. */
+function updateApproach(snap: RideSnapshot): void {
+  const current = ride().finish;
+  if (current?.phase === 'done') return;
+  const remaining = engine ? engine.route.totalDistance - snap.distance : Number.POSITIVE_INFINITY;
+  if (snap.status === 'riding' && remaining > 0 && remaining <= APPROACH_M) {
+    const rounded = Math.max(10, Math.round(remaining / 10) * 10);
+    if (current?.phase !== 'approaching' || current.remainingM !== rounded) {
+      ride().setFinish({ phase: 'approaching', remainingM: rounded });
+    }
+  } else if (current?.phase === 'approaching') {
+    ride().setFinish(null);
   }
 }
 
@@ -167,6 +189,7 @@ export function rideIsInProgress(): boolean {
 /** Loads a route ready to ride, replacing any ride not in progress. Returns false during a ride. */
 export function loadRoute(route: Route): boolean {
   if (rideIsInProgress()) return false;
+  clearFinish();
   engine = newEngine(route);
   ride().setRoute(route, engine.snapshot);
   return true;
@@ -174,6 +197,7 @@ export function loadRoute(route: Route): boolean {
 
 export function unloadRoute(): void {
   if (engine && (engine.snapshot.status === 'riding' || engine.snapshot.status === 'paused')) return;
+  clearFinish();
   engine = null;
   ride().setRoute(null, null);
 }
@@ -185,13 +209,20 @@ export function unloadRoute(): void {
 export function wouldReplaceUnsavedRide(): boolean {
   const status = engine?.snapshot.status;
   const startsNew = status === 'ready' || status === 'finished';
-  return startsNew && lastRecording !== null && !lastRecording.downloaded && lastRecording.samples.length >= 60;
+  // A ride saved to the account is safe even if it was never downloaded.
+  return startsNew && lastRideUnsaved(lastRecording ? summarize(lastRecording) : null);
 }
 
-export function startRide(): void {
+/**
+ * Starts, or resumes, the ride. `auto` means pedalling triggered it: a resume
+ * then doesn't pop the full-screen view open again if the rider closed it.
+ */
+export function startRide(opts: { auto?: boolean } = {}): void {
   if (!engine) return;
   const now = Date.now();
   const status = engine.snapshot.status;
+  clearFinish();
+  ride().setAutoPaused(false);
   if (status === 'finished') engine = newEngine(engine.route);
   if (status === 'paused' && recorder) {
     recorder.resume(now);
@@ -200,7 +231,7 @@ export function startRide(): void {
     samplesSinceSave = 0;
   }
   engine.start(now);
-  openRideView();
+  if (!(opts.auto && status === 'paused')) openRideView();
   lastSentGrade = null;
   startTicking();
   void holdScreenOn();
@@ -208,10 +239,12 @@ export function startRide(): void {
 }
 
 /** Pauses the clock and puts the trainer on a flat road so restarting isn't a wall. */
-export function pauseRide(): void {
+export function pauseRide(opts: { auto?: boolean } = {}): void {
   if (!engine) return;
   tick();
+  if (engine.snapshot.status !== 'riding') return; // tick() may have reached the finish
   engine.pause();
+  ride().setAutoPaused(opts.auto === true);
   recorder?.pause(Date.now());
   persist();
   lastSentGrade = 0;
@@ -220,25 +253,83 @@ export function pauseRide(): void {
   publish(engine.snapshot);
 }
 
+/**
+ * Ends the ride now. Also what "Stop now" on the finish banner does, so the
+ * banner's countdown is skipped.
+ */
 export function finishRide(): void {
   if (!engine) return;
-  tick();
+  if (ride().finish?.phase === 'done') {
+    dismissFinish();
+    return;
+  }
+  tick(); // may reach the end of the route and open the banner
+  if (ride().finish?.phase === 'done') {
+    dismissFinish();
+    return;
+  }
   engine.finish();
   stopRide();
 }
 
-function stopRide(): void {
+/** Stops recording, hands the trainer back and saves. Leaves the view as it is. */
+function endRecording(): void {
   recorder?.finish(Date.now());
   persist();
   recorder = null;
-  // Back to the page, where the finished ride can be downloaded.
-  closeRideView();
   stopTicking();
-  releaseScreen();
   lastSentGrade = null;
+  ride().setAutoPaused(false);
   // Hand the trainer back: 'off' sets a flat road and stops sending grades.
   setControlMode('off');
   if (engine) ride().setRide(engine.snapshot);
+}
+
+/** An ended ride (End ride, or no way to continue): back to the page, where it can be downloaded. */
+function stopRide(): void {
+  endRecording();
+  ride().setFinish(null);
+  closeRideView();
+  releaseScreen();
+}
+
+/**
+ * The rider crossed the finish line. The ride is complete now (recording
+ * stopped, ride saved, trainer flat so they can ease off) but the view stays
+ * open with a banner of the ride's numbers, closing after a short countdown
+ * instead of vanishing mid-pedal.
+ */
+function completeRide(): void {
+  const snap = engine?.snapshot;
+  endRecording();
+  if (!engine || !snap) return;
+  const hours = snap.movingMs / 3_600_000;
+  const summary: FinishSummary = {
+    routeName: engine.route.name,
+    distanceM: snap.distance,
+    movingMs: snap.movingMs,
+    avgPowerW: snap.movingMs > 0 ? snap.energyJ / (snap.movingMs / 1000) : 0,
+    avgSpeedKmh: hours > 0 ? snap.distance / 1000 / hours : 0,
+    climbedM: snap.climbed,
+  };
+  ride().setFinish({ phase: 'done', endsAt: Date.now() + FINISH_COUNTDOWN_MS, summary });
+  if (finishTimer) clearTimeout(finishTimer);
+  finishTimer = setTimeout(dismissFinish, FINISH_COUNTDOWN_MS);
+  // Keep the screen awake while the banner counts down.
+  void holdScreenOn();
+}
+
+function clearFinish(): void {
+  if (finishTimer) clearTimeout(finishTimer);
+  finishTimer = null;
+  if (ride().finish !== null) ride().setFinish(null);
+}
+
+/** Closes the finish banner and the ride view. */
+export function dismissFinish(): void {
+  clearFinish();
+  closeRideView();
+  releaseScreen();
 }
 
 /** Saves the latest ride as a .FIT file. Throws if nothing was recorded. */

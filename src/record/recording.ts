@@ -115,6 +115,15 @@ export function summarize(rec: Recording): RecordingSummary {
   };
 }
 
+/**
+ * True when starting a new ride would replace a recorded ride that exists only
+ * in this browser: long enough to matter, and neither downloaded nor saved to
+ * the account.
+ */
+export function lastRideUnsaved(last: RecordingSummary | null): boolean {
+  return last !== null && last.samples >= 60 && !last.downloaded && !last.cloudSaved;
+}
+
 /** Average power over the recorded seconds, W; null when there's no power data. */
 export function averagePower(rec: Recording): number | null {
   const watts = rec.samples.map((s) => s.power).filter((p): p is number => p !== null);

@@ -11,6 +11,7 @@ import { type Reading, useLive } from '@/store/live';
 import { useRide } from '@/store/ride';
 import { useRoom } from '@/store/room';
 import { ElevationProfile } from './ElevationProfile';
+import { FinishBanner } from './FinishBanner';
 import { confirmStart, formatTime } from './RidePanel';
 import { RouteMap } from './RouteMap';
 
@@ -74,6 +75,7 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
 
       <RidersPanel ride={ride} />
       <Countdown />
+      <FinishBanner floating />
 
       <div className="ride-view__bottom glass">
         <ElevationProfile route={route} distance={ride.distance} others={others} compact />
@@ -186,12 +188,13 @@ function Countdown() {
 
 function Controls({ ride, route }: { ride: RideSnapshot; route: Route }) {
   const difficulty = useRide((s) => s.difficulty);
+  const autoPaused = useRide((s) => s.autoPaused);
   const trainer = useLive((s) => s.trainer.status);
   const connected = trainer === 'connected' || trainer === 'reconnecting';
   return (
     <div className="ride-view__controls">
       {ride.status === 'riding' && (
-        <button type="button" className="btn" onClick={pauseRide}>
+        <button type="button" className="btn" onClick={() => pauseRide()}>
           Pause
         </button>
       )}
@@ -213,7 +216,8 @@ function Controls({ ride, route }: { ride: RideSnapshot; route: Route }) {
         </button>
       )}
       <span className="muted small ride-view__meta">
-        {route.name} · difficulty {Math.round(difficulty * 100)} %{ride.status === 'paused' ? ' · paused, trainer flat' : ''}
+        {route.name} · difficulty {Math.round(difficulty * 100)} %
+        {ride.status === 'paused' ? (autoPaused ? ' · paused: you stopped pedalling' : ' · paused, trainer flat') : ''}
       </span>
     </div>
   );

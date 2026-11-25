@@ -110,7 +110,10 @@ npm run preview    # serve the build at http://localhost:4173
    with a 1.4 km climb of 3–6 %).
 3. Set **Trainer difficulty**. At 50 % (the default, like Zwift) a 10 % climb
    feels like 5 % on the trainer. Your speed always uses the real grade.
-4. Press **Start ride** and pedal. Speed comes from your power, weight and the
+4. **Start pedalling**, or press **Start ride**. By default the ride starts by
+   itself once you've pedalled steadily for about 2 seconds, so you can climb on
+   the bike without going back to the laptop (see *Start and pause by pedalling*
+   below). Speed comes from your power, weight and the
    gradient, with momentum: you carry speed over a crest and freewheel downhill.
    The trainer gets the grade about a second ahead of you, since it takes a
    moment to change resistance.
@@ -120,8 +123,40 @@ npm run preview    # serve the build at http://localhost:4173
    **⤢ Full screen** reopens it. (A group start from the host's countdown fills
    the browser window but can't hide the tabs, since browsers only allow real
    full screen after a click.)
-6. **Pause** stops the clock and sets the trainer flat. **End ride**, or reaching
+6. **Pause** stops the clock and sets the trainer flat (stop pedalling and it
+   pauses itself, below). **End ride**, or reaching
    the end of the route, hands the trainer back to the Resistance card.
+
+### Start and pause by pedalling
+
+The checkbox **Start and pause by pedalling** (on by default, remembered in this
+browser) lets your legs run the ride:
+
+- **Start:** pedal steadily for about 2 s (20 W or 25 rpm and up). It only starts
+  if you've first been still for a moment, so a ride you paused by hand while
+  still pedalling doesn't restart at once, and pedalling on after a finish
+  doesn't start another ride.
+- **Pause:** stop pedalling for 5 s and the ride pauses and the trainer goes
+  flat. The exception is a descent: coasting downhill at 0 W is part of riding
+  and doesn't pause you.
+- **Resume:** stop for a moment, then pedal again.
+- **In a room:** before the group has gone, only the **host's** pedalling does
+  anything: it begins the usual 10 s group countdown, so the host never has to
+  go back to the laptop. The countdown always owns the start; nobody's ride
+  starts ahead of it. Other riders wait for it (or pedal to join once others are
+  already riding). Pausing and resuming work the same for everyone.
+- It won't start a new ride over one that exists only in this browser (not
+  downloaded or saved to your account). The ride panel says so; download or save
+  it, or press **Start ride**.
+
+### The finish
+
+Over the last 200 m a strip shows **Finish line in N m**. At the line the ride is
+complete: recording stops, the ride is saved and the trainer goes flat so you can
+ease off. A **Ride complete** banner shows the route, distance, time, average
+speed and power, and climbing, with a 10 s countdown before the full-screen view
+closes. **Stop now** closes it at once. Ending a ride yourself with **End ride**
+still closes straight away.
 
 The tile **Trainer speed** is the speed the trainer measures at the wheel; the
 ride's **Speed** is the simulated road speed. Keep the tab open: the ride keeps

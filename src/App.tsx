@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { AccountCard } from '@/components/AccountCard';
 import { CalibrationCard } from '@/components/CalibrationCard';
 import { Checklist } from '@/components/Checklist';
@@ -10,8 +11,12 @@ import { RideView } from '@/components/RideView';
 import { RoomCard } from '@/components/RoomCard';
 import { SupportBanner } from '@/components/SupportBanner';
 import { TrainerCard } from '@/components/TrainerCard';
+import { initAutoRide } from '@/ride/autoRide';
 
 export function App() {
+  // Start and pause rides by pedalling.
+  useEffect(() => initAutoRide(), []);
+
   return (
     <div className="app">
       <header className="app-header">

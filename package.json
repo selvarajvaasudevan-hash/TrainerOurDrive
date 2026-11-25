@@ -21,6 +21,7 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
     "leaflet": "^1.9.4",
+    "maplibre-gl": "^6.19.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zustand": "^5.0.2"

@@ -13,7 +13,7 @@ import { useRoom } from '@/store/room';
 import { ElevationProfile } from './ElevationProfile';
 import { FinishBanner } from './FinishBanner';
 import { confirmStart, formatTime } from './RidePanel';
-import { RouteMap } from './RouteMap';
+import { RouteMapSwitch } from './RouteMapSwitch';
 
 /** Zoom level the map moves to when it starts following you (street level). */
 const FOLLOW_ZOOM = 15;
@@ -58,7 +58,7 @@ interface LayoutProps {
 export function RideViewLayout({ route, ride, others }: LayoutProps) {
   return (
     <div className="ride-view" role="dialog" aria-modal="true" aria-label="Ride view">
-      <RouteMap
+      <RouteMapSwitch
         route={route}
         distance={ride.distance}
         riding={ride.status === 'riding'}

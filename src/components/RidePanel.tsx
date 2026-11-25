@@ -21,7 +21,7 @@ import { openRideView } from '@/ride/rideView';
 import { useRoom } from '@/store/room';
 import { ElevationProfile } from './ElevationProfile';
 import { FinishBanner } from './FinishBanner';
-import { RouteMap } from './RouteMap';
+import { RouteMapSwitch } from './RouteMapSwitch';
 
 export function formatTime(ms: number): string {
   const s = Math.floor(ms / 1000);
@@ -66,7 +66,7 @@ export function RidePanel() {
         <>
           <RouteSummary route={route} />
           {!viewOpen && (
-            <RouteMap route={route} distance={ride.distance} riding={ride.status === 'riding'} others={others} />
+            <RouteMapSwitch route={route} distance={ride.distance} riding={ride.status === 'riding'} others={others} />
           )}
           <ElevationProfile route={route} distance={ride.distance} others={others} />
           <RideTiles route={route} ride={ride} />

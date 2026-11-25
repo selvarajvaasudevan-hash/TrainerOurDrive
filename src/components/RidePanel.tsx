@@ -1,4 +1,5 @@
 import { type ChangeEvent, useMemo, useRef, useState } from 'react';
+import { isVoiceMuted, setVoiceMuted, testVoice, voiceSupported } from '@/route/climbAlert';
 import { demoRoute } from '@/route/demoRoute';
 import { MAX_GPX_BYTES, parseGpx } from '@/route/gpx';
 import { type Route, maxGrade } from '@/route/route';
@@ -71,6 +72,7 @@ export function RidePanel() {
           <RideTiles route={route} ride={ride} />
           <DifficultyField />
           <AutoStartField />
+          <VoiceField />
           <RideControls ride={ride} />
         </>
       )}
@@ -257,6 +259,40 @@ export function AutoStartField() {
         <span className="muted small"> — start by pedalling, pause when you stop, resume when you pedal again.</span>
       </span>
     </label>
+  );
+}
+
+/** Switch for the spoken climb warnings, plus a button to hear what they sound like. */
+function VoiceField() {
+  const [on, setOn] = useState(() => !isVoiceMuted());
+  const supported = voiceSupported();
+  return (
+    <div className="voice-field">
+      <label className="auto-start">
+        <input
+          type="checkbox"
+          checked={on && supported}
+          disabled={!supported}
+          onChange={(e) => {
+            setVoiceMuted(!e.target.checked);
+            setOn(e.target.checked);
+          }}
+        />
+        <span>
+          Spoken climb warnings
+          <span className="muted small">
+            {' '}
+            — a beep and "Climb ahead, N percent" a few seconds before a climb. N is what the trainer will feel.
+          </span>
+        </span>
+      </label>
+      <div className="button-row">
+        <button type="button" className="btn btn--secondary" onClick={testVoice} disabled={!on || !supported}>
+          Test voice
+        </button>
+      </div>
+      {!supported && <p className="muted small">This browser can't speak aloud, so there are no spoken warnings.</p>}
+    </div>
   );
 }
 

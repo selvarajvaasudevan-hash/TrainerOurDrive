@@ -9,7 +9,7 @@ export interface ClimbAlertOptions {
    * the rider feels (at 50% difficulty an 8% route climb is announced as 4%).
    */
   gradeScale?: () => number;
-  /** Return false to mute (e.g. a settings toggle). Read fresh each call. */
+  /** Return false to mute. Read fresh each call. Defaults to the saved mute setting. */
   enabled?: () => boolean;
   /** Warn this many seconds before the climb starts, at the rider's current speed. */
   leadTimeS?: number;
@@ -55,6 +55,12 @@ export function speakText(text: string): void {
   speechSynthesis.speak(u);
 }
 
+/** A short beep, then the words, so a rider with their head down notices before it speaks. */
+export function announce(text: string): void {
+  beep();
+  setTimeout(() => speakText(text), 250);
+}
+
 /** Silently unlocks audio and speech. Must run inside a user gesture (click, key press). */
 export function unlockVoice(): void {
   try {
@@ -89,14 +95,32 @@ export function unlockVoiceOnFirstInteraction(): void {
   for (const e of events) window.addEventListener(e, unlock, true);
 }
 
-let voiceTested = false;
+const MUTE_KEY = 'climbAlertMuted';
 
-/** For a "Test voice" button: unlocks, then says a short line the first time. */
-export function enableVoice(): void {
+/** True when the rider has switched spoken climb warnings off (saved in this browser). */
+export function isVoiceMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setVoiceMuted(muted: boolean): void {
+  try {
+    localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
+  } catch {
+    /* storage blocked: the setting just won't survive a reload */
+  }
+}
+
+/** False in browsers that can't speak aloud. */
+export const voiceSupported = (): boolean => typeof speechSynthesis !== 'undefined';
+
+/** For a "Test voice" button (a click): plays the same beep and voice as a real warning. */
+export function testVoice(): void {
   unlockVoice();
-  if (voiceTested) return;
-  voiceTested = true;
-  speakText('Voice on');
+  announce('Climb ahead, 6 percent. Voice test.');
 }
 
 /**
@@ -106,16 +130,13 @@ export function enableVoice(): void {
  */
 export function createClimbAlert(route: Route, options: ClimbAlertOptions = {}) {
   const {
-    speak = (t: string) => {
-      beep();
-      speakText(t);
-    },
+    speak = announce,
     gradeScale = () => 1,
-    enabled = () => true,
+    enabled = () => !isVoiceMuted(),
     leadTimeS = 15,
     minLeadM = 60,
     minRisePct = 3,
-    minGradePct = 4,
+    minGradePct = 1,
     cooldownS = 20,
     scanStepM = 10,
     peakWindowM = 250,

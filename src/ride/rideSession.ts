@@ -7,6 +7,7 @@ import { encodeFit, fitFileName } from '@/record/fitEncoder';
 import { type Recording, RideRecorder, lastRideUnsaved, summarize } from '@/record/recording';
 import { loadRecording, saveRecording } from '@/record/storage';
 import { groupAssist } from '@/room/keepTogether';
+import { createClimbAlert, unlockVoiceOnFirstInteraction } from '@/route/climbAlert';
 import { type Route, pointAt } from '@/route/route';
 import { useRoom } from '@/store/room';
 import { physicsParams } from './physics';
@@ -24,6 +25,8 @@ import { closeRideView, openRideView } from './rideView';
 const TIMER_MS = 250;
 
 let engine: RideEngine | null = null;
+/** Spoken "climb ahead" warnings for the ride in progress; made fresh for each new ride. */
+let climbAlert: ReturnType<typeof createClimbAlert> | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let unsubscribe: (() => void) | null = null;
 let lastSentGrade: number | null = null;
@@ -69,6 +72,7 @@ function tick(): void {
   const power = currentPower(now);
   const snap = engine.tick(now, power, groupAssistNow(now, power));
   if (before === 'riding') record(now, snap);
+  if (before === 'riding' && snap.status === 'riding') climbAlert?.(snap.distance, snap.speed, now);
   publish(snap);
   if (before === 'riding' && snap.status === 'finished') completeRide();
 }
@@ -105,6 +109,9 @@ function persist(): void {
 
 // Closing or reloading the tab mid-ride keeps what was recorded.
 if (typeof window !== 'undefined') window.addEventListener('pagehide', persist);
+
+// The first click or key press unlocks spoken climb warnings, even for starts that aren't clicks.
+unlockVoiceOnFirstInteraction();
 
 function publish(snap: RideSnapshot): void {
   ride().setRide(snap);
@@ -229,6 +236,8 @@ export function startRide(opts: { auto?: boolean } = {}): void {
   } else {
     recorder = new RideRecorder(engine.route.name, now);
     samplesSinceSave = 0;
+    // A new ride gets a fresh alert; resuming after a pause keeps the old one.
+    climbAlert = createClimbAlert(engine.route, { gradeScale: () => ride().difficulty });
   }
   engine.start(now);
   if (!(opts.auto && status === 'paused')) openRideView();
@@ -277,6 +286,7 @@ function endRecording(): void {
   recorder?.finish(Date.now());
   persist();
   recorder = null;
+  climbAlert = null;
   stopTicking();
   lastSentGrade = null;
   ride().setAutoPaused(false);

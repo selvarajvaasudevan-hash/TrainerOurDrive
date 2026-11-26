@@ -1,32 +1,11 @@
 import { type ComponentProps, type ComponentType, Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { RouteMap } from './RouteMap';
 import type { Route3DProps } from './Route3DMap';
-import { StreetPhotoView } from './StreetPhotoView';
 
 type MapProps = ComponentProps<typeof RouteMap>;
 type Mode = '2d' | '3d';
 
 const MODE_KEY = 'routeMapMode';
-const PHOTOS_KEY = 'streetPhotos';
-
-/** Mapillary client token (public, read-only). Without it the photo button is hidden. */
-const MAPILLARY_TOKEN = (import.meta.env.VITE_MAPILLARY_TOKEN as string | undefined)?.trim() ?? '';
-
-function loadPhotos(): boolean {
-  try {
-    return localStorage.getItem(PHOTOS_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-function savePhotos(on: boolean): void {
-  try {
-    localStorage.setItem(PHOTOS_KEY, on ? 'on' : 'off');
-  } catch {
-    /* storage blocked */
-  }
-}
 
 function loadMode(): Mode {
   try {
@@ -78,7 +57,6 @@ const Route3DMap = lazy<ComponentType<Route3DProps>>(() =>
 export function RouteMapSwitch(props: MapProps) {
   const [mode, setMode] = useState<Mode>(loadMode);
   const [failed, setFailed] = useState(false);
-  const [photos, setPhotos] = useState(loadPhotos);
   const supported = webglAvailable();
   const use3d = mode === '3d' && supported && !failed;
   const onFail = useCallback(() => setFailed(true), []);
@@ -104,37 +82,9 @@ export function RouteMapSwitch(props: MapProps) {
     </button>
   );
 
-  const photoToggle = MAPILLARY_TOKEN ? (
-    <button
-      type="button"
-      className="btn btn--secondary"
-      style={props.full ? { position: 'absolute', top: 112, right: 16, zIndex: 30 } : undefined}
-      aria-pressed={photos}
-      onClick={() => {
-        setPhotos(!photos);
-        savePhotos(!photos);
-      }}
-    >
-      {photos ? 'Hide photos' : 'Street photos'}
-    </button>
-  ) : null;
-
   return (
     <>
-      {props.full ? (
-        <>
-          {toggle}
-          {photoToggle}
-        </>
-      ) : (
-        <div className="button-row">
-          {toggle}
-          {photoToggle}
-        </div>
-      )}
-      {MAPILLARY_TOKEN && photos && (
-        <StreetPhotoView route={props.route} distance={props.distance} token={MAPILLARY_TOKEN} full={props.full} />
-      )}
+      {props.full ? toggle : <div className="button-row">{toggle}</div>}
       {mode === '3d' && failed && !props.full && (
         <p className="muted small">The 3D map couldn't load, so this is the flat map.</p>
       )}

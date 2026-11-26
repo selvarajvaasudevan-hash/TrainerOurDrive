@@ -14,6 +14,14 @@ export const DEFAULT_CRR = 0.004;
 export const DEFAULT_CDA = 0.32;
 /** Fastest speed the simulation allows, m/s (~100 km/h). */
 export const MAX_SPEED = 27.8;
+/**
+ * How much of the real rider + bike mass resists changes of speed, 0..1. 1 is physically
+ * exact: a rider coasting at 20 km/h on the flat takes about a minute to stop, so easing
+ * off barely shows for seconds. Lower values make speed catch up with power sooner. The
+ * speed you settle at for a given power and grade is the same at any value; only the time
+ * it takes to get there changes.
+ */
+export const RESPONSE_MASS = 0.35;
 /** Below this the bike is treated as stopped (no rolling resistance). */
 const STOPPED = 0.05;
 
@@ -77,6 +85,6 @@ export function stepSpeed(v: number, power: number, gradePct: number, dt: number
   const drive = (Math.max(0, power) * p.drivetrainEff) / Math.max(v, 1);
   const net = drive - resistingForce(v, gradePct, p);
   // Wheels and drivetrain add a little rotating inertia (~2 kg equivalent).
-  const next = v + (net / (p.massKg + 2)) * dt;
+  const next = v + (net / (p.massKg * RESPONSE_MASS + 2)) * dt;
   return Math.min(MAX_SPEED, Math.max(0, next));
 }

@@ -5,6 +5,8 @@ import type { MapRider } from './RouteMap';
 import { type Centerline, Tracker, buildCenterline, headingY, makeFrame, roadAt, roadOffset, toLonLat } from './streetGeo';
 import { createCyclist, createSky, wheelAngleFor, HORIZON_COLOR, type Cyclist } from './streetRiders';
 import { createTraffic } from './streetTraffic';
+import { type SignSpec, createSign, pickPlaceSigns, placeSign } from './streetSigns';
+import type { RouteWithWaypoints } from '@/route/routeWaypoints';
 import { TILE_ZOOM, TileStore, lonLatToTile } from './streetTiles';
 import { CHUNK_M, buildChunk, createWindowTexture, hashString } from './streetWorld';
 
@@ -32,6 +34,11 @@ const KEEP_BEHIND_M = 420;
 const KEEP_AHEAD_M = 950;
 const LABEL_RANGE_M = 90;
 const BUILD_BUDGET_MS = 12;
+const SIGN_AHEAD_M = 650;
+const SIGN_BEHIND_M = 40;
+const SIGN_KEEP_BEHIND_M = 150;
+const SIGN_KEEP_AHEAD_M = 900;
+const SIGN_PLACE_PAD_M = 400;
 
 interface ChunkEntry {
   group: THREE.Group;
@@ -40,7 +47,7 @@ interface ChunkEntry {
   disposables: { dispose(): void }[];
 }
 
-function tilesFor(cl: Centerline, frame: ReturnType<typeof makeFrame>, d0: number, d1: number): { z: number; x: number; y: number }[] {
+function tilesFor(cl: Centerline, frame: ReturnType<typeof makeFrame>, d0: number, d1: number, pad = 135): { z: number; x: number; y: number }[] {
   const i0 = Math.max(0, Math.floor(d0 / cl.step)), i1 = Math.min(cl.n - 1, Math.ceil(d1 / cl.step));
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (let i = i0; i <= i1; i++) {
@@ -49,7 +56,6 @@ function tilesFor(cl: Centerline, frame: ReturnType<typeof makeFrame>, d0: numbe
     minZ = Math.min(minZ, cl.z[i]!);
     maxZ = Math.max(maxZ, cl.z[i]!);
   }
-  const pad = 135;
   const [lonA, latA] = toLonLat(frame, minX - pad, maxZ + pad); // south-west
   const [lonB, latB] = toLonLat(frame, maxX + pad, minZ - pad); // north-east
   const a = lonLatToTile(lonA, latA), b = lonLatToTile(lonB, latB);
@@ -182,6 +188,36 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       scene.remove(c.group);
       c.disposables.forEach((d) => d.dispose());
       chunks.delete(k);
+    };
+
+    // ---- place signs: GPX waypoints if the file has them, else place names from the map ----
+    const waypoints = (route as RouteWithWaypoints).waypoints;
+    const signs = new Map<string, { spec: SignSpec; sign: ReturnType<typeof createSign> }>();
+    let signCheck = -1e9;
+    const refreshSigns = (d: number): void => {
+      let specs: SignSpec[];
+      if (waypoints?.length) specs = waypoints.map((w) => ({ name: w.name, d: w.distance }));
+      else {
+        const tiles = tilesFor(cl, frame, Math.max(0, d - SIGN_BEHIND_M), Math.min(cl.totalDistance, d + SIGN_AHEAD_M), SIGN_PLACE_PAD_M);
+        store.ensure(tiles);
+        const have = [...signs.values()].map((s) => s.spec);
+        specs = pickPlaceSigns(cl, store.placesIn(tiles), have, [d - SIGN_BEHIND_M, d + SIGN_AHEAD_M]);
+      }
+      for (const spec of specs) {
+        if (spec.d < d - SIGN_BEHIND_M || spec.d > d + SIGN_AHEAD_M) continue;
+        const key = `${spec.name}@${Math.round(spec.d)}`;
+        if (signs.has(key)) continue;
+        const sign = createSign(spec.name);
+        placeSign(sign.group, cl, spec.d);
+        scene.add(sign.group);
+        signs.set(key, { spec, sign });
+      }
+      for (const [key, s] of signs) {
+        if (s.spec.d >= d - SIGN_KEEP_BEHIND_M && s.spec.d <= d + SIGN_KEEP_AHEAD_M) continue;
+        scene.remove(s.sign.group);
+        s.sign.dispose();
+        signs.delete(key);
+      }
     };
 
     // ---- riders ----
@@ -330,6 +366,10 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       self.pedal(selfWheel);
 
       traffic.update(dt, d);
+      if (now - signCheck > 1000) {
+        signCheck = now;
+        refreshSigns(d);
+      }
 
       // Others.
       for (const [id, p] of peers) {
@@ -394,6 +434,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         dl('data-street-buildings', b);
         dl('data-street-riders', peers.size);
         dl('data-street-traffic', traffic.count);
+        dl('data-street-signs', [...signs.values()].map((s) => `${s.spec.name}@${Math.round(s.spec.d)}`).join('|'));
         dl('data-street-style', style.mode);
         dl('data-street-quality', quality);
       }
@@ -406,6 +447,8 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       store.dispose();
       for (const k of [...chunks.keys()]) dropChunk(k);
       traffic.dispose();
+      for (const s of signs.values()) s.sign.dispose();
+      signs.clear();
       self.dispose();
       peers.forEach((p) => p.cyclist.dispose());
       peers.clear();

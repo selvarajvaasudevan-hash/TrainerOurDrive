@@ -76,6 +76,39 @@ export function decodeBuildings(data: ArrayBuffer | Uint8Array, z: number, x: nu
   return out;
 }
 
+/** A named place (OpenMapTiles `place` layer): a suburb, village, town... in local metres. */
+export interface Place {
+  name: string;
+  x: number;
+  z: number;
+  /** Bigger is more important (city 6 .. hamlet 1). */
+  rank: number;
+}
+
+const PLACE_RANK: Record<string, number> = { city: 6, town: 5, village: 4, suburb: 4, quarter: 3, neighbourhood: 2, hamlet: 1 };
+
+/** Named places in one vector tile. Prefers the Latin-script name, so signs are readable. */
+export function decodePlaces(data: ArrayBuffer | Uint8Array, z: number, x: number, y: number, frame: Frame): Place[] {
+  const tile = new VectorTile(new PbfReader(data instanceof Uint8Array ? data : new Uint8Array(data)));
+  const layer = tile.layers.place;
+  if (!layer) return [];
+  const out: Place[] = [];
+  for (let i = 0; i < layer.length; i++) {
+    const f = layer.feature(i);
+    if (f.type !== 1) continue; // points only
+    const props = f.properties;
+    const rank = PLACE_RANK[String(props.class)];
+    const raw = props['name:latin'] ?? props.name_en ?? props.name;
+    const name = typeof raw === 'string' ? raw.trim().slice(0, 40) : '';
+    const pt = f.loadGeometry()[0]?.[0];
+    if (!rank || !name || !pt) continue;
+    const [lon, lat] = tileLonLat(z, x, y, pt.x, pt.y, layer.extent);
+    const [px, pz] = toLocal(frame, lon, lat);
+    out.push({ name, x: px, z: pz, rank });
+  }
+  return out;
+}
+
 export interface TileStoreOptions {
   fetchImpl?: typeof fetch;
   concurrency?: number;
@@ -86,6 +119,7 @@ export interface TileStoreOptions {
 interface Entry {
   state: 'loading' | 'ready' | 'failed';
   buildings: Building[];
+  places: Place[];
   attempts: number;
   failedAt: number;
 }
@@ -126,7 +160,7 @@ export class TileStore {
         if (e.state !== 'failed' || e.attempts >= MAX_ATTEMPTS || this.now() - e.failedAt < RETRY_AFTER_MS) continue;
         e.state = 'loading';
       } else {
-        this.entries.set(k, { state: 'loading', buildings: [], attempts: 0, failedAt: 0 });
+        this.entries.set(k, { state: 'loading', buildings: [], places: [], attempts: 0, failedAt: 0 });
       }
       this.queue.push(t);
     }
@@ -150,6 +184,23 @@ export class TileStore {
         if (seen.has(id)) continue;
         seen.add(id);
         out.push(b);
+      }
+    }
+    return out;
+  }
+
+  /** Named places from the given tiles that have loaded (a place on a tile edge once). */
+  placesIn(keys: { z: number; x: number; y: number }[]): Place[] {
+    const seen = new Set<string>();
+    const out: Place[] = [];
+    for (const t of keys) {
+      const e = this.entries.get(tileKey(t.z, t.x, t.y));
+      if (e?.state !== 'ready') continue;
+      for (const p of e.places) {
+        const id = `${p.name}:${Math.round(p.x)}:${Math.round(p.z)}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push(p);
       }
     }
     return out;
@@ -189,10 +240,11 @@ export class TileStore {
       const k = tileKey(t.z, t.x, t.y);
       this.running++;
       void this.load(t.z, t.x, t.y)
-        .then((buildings) => {
+        .then(({ buildings, places }) => {
           const e = this.entries.get(k)!;
           e.state = 'ready';
           e.buildings = buildings;
+          e.places = places;
           this.listeners.forEach((fn) => fn());
         })
         .catch(() => {
@@ -208,7 +260,7 @@ export class TileStore {
     }
   }
 
-  private async load(z: number, x: number, y: number): Promise<Building[]> {
+  private async load(z: number, x: number, y: number): Promise<{ buildings: Building[]; places: Place[] }> {
     const template = await this.getTemplate();
     if (!template) throw new Error('no tile url');
     const url = template.replace('{z}', `${z}`).replace('{x}', `${x}`).replace('{y}', `${y}`);
@@ -218,7 +270,8 @@ export class TileStore {
     try {
       const res = await this.fetchImpl(url, { signal: ctl.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return decodeBuildings(await res.arrayBuffer(), z, x, y, this.frame);
+      const data = new Uint8Array(await res.arrayBuffer());
+      return { buildings: decodeBuildings(data, z, x, y, this.frame), places: decodePlaces(data, z, x, y, this.frame) };
     } finally {
       clearTimeout(timer);
       this.aborts.delete(ctl);

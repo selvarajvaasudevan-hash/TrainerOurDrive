@@ -2,6 +2,7 @@
 // track points first, route points as a fallback, name from trk/metadata/rte.
 // Rewritten as a text scanner so it needs no DOMParser and runs in tests and workers.
 import { type RawPoint, type Route, buildRoute } from './route';
+import { withWaypoints } from './routeWaypoints';
 
 /** GPX files larger than this are refused before parsing. */
 export const MAX_GPX_BYTES = 20 * 1024 * 1024;
@@ -60,6 +61,7 @@ function routeName(xml: string, fallback: string): string {
  * Reads a GPX 1.0/1.1 file into a route. Uses track points (<trkpt>) and
  * falls back to route points (<rtept>). Points with no elevation get it
  * interpolated from their neighbours; a file with none at all rides flat.
+ * Named waypoints (<wpt>) are attached as `waypoints` when the file has any.
  */
 export function parseGpx(xml: string, fallbackName = 'GPX route'): Route {
   if (!/<(?:[\w.-]+:)?gpx\b/.test(xml)) throw new Error("This isn't a GPX file (no <gpx> element).");
@@ -79,5 +81,6 @@ export function parseGpx(xml: string, fallbackName = 'GPX route'): Route {
   }
 
   if (raw.length < 2) throw new Error('The GPX file has fewer than 2 track or route points.');
-  return buildRoute(routeName(xmlNoComments, fallbackName), raw);
+  // Named <wpt> points ride along on the route (route.waypoints) for the street view's signs.
+  return withWaypoints(buildRoute(routeName(xmlNoComments, fallbackName), raw), xmlNoComments);
 }

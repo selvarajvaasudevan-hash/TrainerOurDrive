@@ -21,7 +21,7 @@ export const MAX_SPEED = 27.8;
  * speed you settle at for a given power and grade is the same at any value; only the time
  * it takes to get there changes.
  */
-export const RESPONSE_MASS = 1.0;
+export const RESPONSE_MASS = 0.35;
 /** Below this the bike is treated as stopped (no rolling resistance). */
 const STOPPED = 0.05;
 

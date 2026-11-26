@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Route } from '@/route/route';
-import { createStreetPhotoSource, type Status, type StreetPhoto, type StreetPhotoSource } from './streetPhotos';
+import { createStreetPhotoSource, newStats, type MatchStats, type Status, type StreetPhoto, type StreetPhotoSource } from './streetPhotos';
 
 export interface StreetPhotoViewProps {
   route: Route;
@@ -23,6 +23,34 @@ const MESSAGE: Record<Status, string> = {
   error: "Couldn't reach Mapillary. Retrying as you ride.",
 };
 
+const BACK_KEY = 'streetPhotosBack';
+
+function loadBack(): boolean {
+  try {
+    return localStorage.getItem(BACK_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** Plain-words reason there is no photo, from what Mapillary sent back. */
+export function explainNoPhoto(st: MatchStats): string {
+  if (st.returned === 0) return 'Mapillary has no photos near this stretch yet.';
+  const why: string[] = [];
+  if (st.facingBack) why.push(`${st.facingBack} face${st.facingBack === 1 ? 's' : ''} the other way`);
+  if (st.sideways) why.push(`${st.sideways} face sideways`);
+  if (st.pano) why.push(plural(st.pano, 'is a 360° panorama', 'are 360° panoramas'));
+  if (st.noDirection) why.push(`${st.noDirection} ha${st.noDirection === 1 ? 's' : 've'} no camera direction`);
+  if (st.offRoad) why.push(`${st.offRoad} ${st.offRoad === 1 ? 'is' : 'are'} off this road`);
+  if (st.unusable) why.push(`${st.unusable} not ready yet`);
+  const lead = `Mapillary sent ${plural(st.returned, 'photo', 'photos')} nearby, but none fit`;
+  return why.length ? `${lead}: ${why.join(', ')}.` : `${lead}.`;
+}
+
 function month(ms: number): string {
   return ms > 0 ? new Date(ms).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '';
 }
@@ -37,13 +65,14 @@ export function StreetPhotoView({ route, distance, token, full = false }: Street
   const [photo, setPhoto] = useState<StreetPhoto | null>(null);
   const [behind, setBehind] = useState<string | null>(null);
   const [status, setStatus] = useState<Status>('idle');
+  const [allowBack, setAllowBack] = useState(loadBack);
   const [, bump] = useState(0);
   const latest = useRef(distance);
   latest.current = distance;
 
   // One source per route and token; it is thrown away when either changes.
   useEffect(() => {
-    const s = createStreetPhotoSource(route, token);
+    const s = createStreetPhotoSource(route, token, { allowBack });
     src.current = s;
     shown.current = null;
     setPhoto(null);
@@ -66,7 +95,7 @@ export function StreetPhotoView({ route, distance, token, full = false }: Street
       s.dispose();
       src.current = null;
     };
-  }, [route, token]);
+  }, [route, token, allowBack]);
 
   // Follow the rider.
   useEffect(() => {
@@ -87,7 +116,18 @@ export function StreetPhotoView({ route, distance, token, full = false }: Street
   }, [distance]);
 
   const width = full ? 'min(440px, 42vw)' : 'min(100%, 420px)';
-  const note = status === 'ready' && !photo ? 'No street photos on this stretch.' : MESSAGE[status];
+  const stats = src.current?.stats() ?? newStats();
+  const noPhoto = status === 'ready' && !photo;
+  const note = noPhoto ? explainNoPhoto(stats) : MESSAGE[status];
+  const canTryBack = noPhoto && !allowBack && stats.facingBack > 0;
+  const chooseBack = (on: boolean) => {
+    setAllowBack(on);
+    try {
+      localStorage.setItem(BACK_KEY, on ? 'on' : 'off');
+    } catch {
+      /* storage blocked */
+    }
+  };
 
   return (
     <figure
@@ -114,7 +154,27 @@ export function StreetPhotoView({ route, distance, token, full = false }: Street
           onError={() => setPhoto(null)}
         />
       )}
-      {note && <figcaption style={{ ...OVERLAY, top: '40%', textAlign: 'center', background: 'none' }}>{note}</figcaption>}
+      {note && (
+        <figcaption style={{ ...OVERLAY, top: '25%', textAlign: 'center', background: 'none', fontSize: 12, lineHeight: 1.35 }}>
+          {note}
+          {canTryBack && (
+            <>
+              <br />
+              <button type="button" className="btn btn--secondary" style={{ marginTop: 6, fontSize: 12 }} onClick={() => chooseBack(true)}>
+                Use photos facing the other way
+              </button>
+            </>
+          )}
+        </figcaption>
+      )}
+      {photo?.reversed && (
+        <span style={{ position: 'absolute', top: 6, left: 6, padding: '2px 6px', borderRadius: 4, fontSize: 11, color: '#fff', background: 'rgba(0,0,0,.6)' }}>
+          Looking back along the road{' '}
+          <button type="button" onClick={() => chooseBack(false)} style={{ all: 'unset', cursor: 'pointer', textDecoration: 'underline' }}>
+            turn off
+          </button>
+        </span>
+      )}
       <figcaption style={{ ...OVERLAY, bottom: 0, fontSize: 11, display: 'flex', justifyContent: 'space-between', gap: 8 }}>
         <span>
           {photo ? `Photo ${month(photo.capturedAt)} · ` : ''}

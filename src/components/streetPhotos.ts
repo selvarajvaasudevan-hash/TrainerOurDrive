@@ -15,6 +15,8 @@ export interface StreetPhoto {
   /** Capture time, ms since 1970 (0 when unknown). */
   capturedAt: number;
   sequence: string;
+  /** Taken facing back along the road (only used when the rider allows it). */
+  reversed: boolean;
   /** Lower is better: distance off the road, age, and angle to the road. */
   score: number;
 }
@@ -33,7 +35,7 @@ export interface RawImage {
 export const GRAPH_URL = 'https://graph.mapillary.com/images';
 /** Mapillary only accepts small search boxes (under 0.01 degrees); stay well inside. */
 export const CELL_DEG = 0.006;
-export const MAX_OFFSET_M = 20;
+export const MAX_OFFSET_M = 25;
 export const MAX_ANGLE_DEG = 60;
 export const BIN_M = 8;
 const MIN_REPLACE_GAIN = 0.5;
@@ -101,26 +103,81 @@ export function snapToRoute(index: RouteIndex, lon: number, lat: number) {
   return best;
 }
 
-/** Turn raw images into route-matched photos. Panoramas, photos far from the road and photos facing the wrong way are dropped. */
-export function matchImages(index: RouteIndex, images: RawImage[], now = Date.now()): StreetPhoto[] {
+/** Why photos near the road were or weren't used. Shown to the rider when nothing matches. */
+export interface MatchStats {
+  /** Photos Mapillary returned for the boxes we asked about. */
+  returned: number;
+  /** No picture URL or position yet (still processing on Mapillary). */
+  unusable: number;
+  /** 360-degree panoramas, which don't suit a forward-looking view. */
+  pano: number;
+  /** No camera direction recorded. */
+  noDirection: number;
+  /** More than MAX_OFFSET_M from the road. */
+  offRoad: number;
+  /** Facing back along the road. */
+  facingBack: number;
+  /** Facing sideways to the road. */
+  sideways: number;
+  /** Used (facing forward, or backward when allowed). */
+  used: number;
+}
+
+export const newStats = (): MatchStats => ({ returned: 0, unusable: 0, pano: 0, noDirection: 0, offRoad: 0, facingBack: 0, sideways: 0, used: 0 });
+
+/** Photos taken facing back along the road must be within this of exactly backwards. */
+const BACK_TOLERANCE_DEG = 60;
+/** Preferring forward-facing photos: a backwards one has to be this much better to win. */
+const BACK_PENALTY = 12;
+
+/**
+ * Turn raw images into route-matched photos. Panoramas, photos far from the road
+ * and photos facing the wrong way are dropped (backwards ones are kept when `allowBack`).
+ */
+export function matchImages(index: RouteIndex, images: RawImage[], now = Date.now(), stats?: MatchStats, allowBack = false): StreetPhoto[] {
   const out: StreetPhoto[] = [];
   for (const im of images) {
+    if (stats) stats.returned++;
     const url = im.thumb_1024_url;
     const c = im.computed_geometry?.coordinates;
-    if (!url || !c || im.is_pano || typeof im.compass_angle !== 'number') continue;
+    if (!url || !c) {
+      if (stats) stats.unusable++;
+      continue;
+    }
+    if (im.is_pano) {
+      if (stats) stats.pano++;
+      continue;
+    }
+    if (typeof im.compass_angle !== 'number') {
+      if (stats) stats.noDirection++;
+      continue;
+    }
     const snap = snapToRoute(index, c[0], c[1]);
-    if (!snap || snap.off > MAX_OFFSET_M) continue;
+    if (!snap || snap.off > MAX_OFFSET_M) {
+      if (stats) stats.offRoad++;
+      continue;
+    }
     const turn = Math.abs(angleDiff(im.compass_angle, snap.bearing));
-    if (turn > MAX_ANGLE_DEG) continue;
-    const capturedAt = im.captured_at ?? 0;
+    const back = 180 - turn <= BACK_TOLERANCE_DEG;
+    if (turn > MAX_ANGLE_DEG && !(allowBack && back)) {
+      if (stats) {
+        if (back) stats.facingBack++;
+        else stats.sideways++;
+      }
+      continue;
+    }
+    const capturedAt = typeof im.captured_at === 'number' ? im.captured_at : 0;
     const ageYears = capturedAt > 0 ? Math.max(0, (now - capturedAt) / MS_PER_YEAR) : 10;
+    const reversed = turn > MAX_ANGLE_DEG;
+    if (stats) stats.used++;
     out.push({
       id: im.id,
       d: snap.d,
       url,
       capturedAt,
       sequence: im.sequence ?? '',
-      score: snap.off + ageYears * 2 + turn / 15,
+      reversed,
+      score: snap.off + ageYears * 2 + (reversed ? 180 - turn : turn) / 15 + (reversed ? BACK_PENALTY : 0),
     });
   }
   return out;
@@ -134,6 +191,8 @@ export interface StreetPhotoSource {
   /** The next few photos after `distance`, for preloading. */
   upcoming(distance: number, count: number): StreetPhoto[];
   status(): Status;
+  /** What happened to the photos Mapillary returned, summed over everything loaded so far. */
+  stats(): MatchStats;
   /** Called whenever status or loaded photos change. Returns an unsubscribe function. */
   subscribe(fn: () => void): () => void;
   /** Share of the cells loaded so far that had at least one usable photo, 0..1 (NaN before any). */
@@ -149,6 +208,8 @@ export interface SourceOptions {
   timeoutMs?: number;
   /** Most distance, m, a photo may be from the rider and still be shown. */
   maxGapM?: number;
+  /** Also use photos taken facing back along the road (used only where no forward-facing one is close). */
+  allowBack?: boolean;
 }
 
 export function createStreetPhotoSource(route: Route, token: string, opts: SourceOptions = {}): StreetPhotoSource {
@@ -157,6 +218,8 @@ export function createStreetPhotoSource(route: Route, token: string, opts: Sourc
   const concurrency = opts.concurrency ?? 4;
   const timeoutMs = opts.timeoutMs ?? 8000;
   const maxGapM = opts.maxGapM ?? 40;
+  const allowBack = opts.allowBack ?? false;
+  const totals = newStats();
 
   const index = buildIndex(route);
   // Every cell the road touches (or passes within ~30 m of), with the stretch of road it covers, so
@@ -263,7 +326,7 @@ export function createStreetPhotoSource(route: Route, token: string, opts: Sourc
           failures = 0;
           cellsOk++;
           done.add(job.k);
-          const photos = matchImages(index, images);
+          const photos = matchImages(index, images, Date.now(), totals, allowBack);
           if (photos.length) cellsWithPhotos++;
           add(photos);
           if (status !== 'error' || photos.length) setStatus('ready');
@@ -338,6 +401,7 @@ export function createStreetPhotoSource(route: Route, token: string, opts: Sourc
       return list.slice(lo, lo + count);
     },
     status: () => status,
+    stats: () => ({ ...totals }),
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);

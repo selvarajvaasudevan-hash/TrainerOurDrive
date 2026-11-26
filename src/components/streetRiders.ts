@@ -32,6 +32,8 @@ export interface Cyclist {
   group: THREE.Group;
   /** Turn the wheels and cranks for a wheel angle in radians. */
   pedal(wheelAngle: number): void;
+  /** stand: 0 seated .. 1 out of the saddle; tuck: 0 upright .. 1 low over the bars. Takes effect on the next pedal(). */
+  setPose(stand: number, tuck: number): void;
   dispose(): void;
 }
 
@@ -89,24 +91,22 @@ export function createCyclist(shirtHex: string, scale = 1.3): Cyclist {
   body.add(saddleMesh);
 
   // Rider: torso, head with helmet, arms to the bars, legs on the pedals.
-  const hip = V(0, 0.9, 0.26), shoulder = V(0, 1.27, -0.1);
+  // Everything that moves with the pose is placed in `place()`.
+  const TORSO = 0.516, ARM = 0.31;
   const torso = new Segment(body, shirtM, 0.115, 7);
-  torso.set(hip, shoulder);
   const headGeo = new THREE.SphereGeometry(0.115, 8, 6), helmetGeo = new THREE.SphereGeometry(0.135, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.62);
   geos.push(headGeo, helmetGeo);
   const headMesh = new THREE.Mesh(headGeo, skinM);
-  headMesh.position.set(0, 1.42, -0.2);
   headMesh.castShadow = true;
   const helmet = new THREE.Mesh(helmetGeo, shirtM);
-  helmet.position.set(0, 1.45, -0.2);
   helmet.castShadow = true;
   body.add(headMesh, helmet);
-  for (const x of [-0.19, 0.19]) {
-    const upper = new Segment(body, shirtM, 0.04), lower = new Segment(body, skinM, 0.035);
-    const sh = V(x * 0.7, 1.25, -0.1), hand = V(x * 0.6, 0.86, -0.44), elbow = V(x * 1.15, 1.04, -0.28);
-    upper.set(sh, elbow);
-    lower.set(elbow, hand);
-  }
+  const arms = [-1, 1].map((side) => ({
+    side,
+    upper: new Segment(body, shirtM, 0.04),
+    lower: new Segment(body, skinM, 0.035),
+    hand: V(side * 0.114, 0.86, -0.44),
+  }));
   const legs = [-0.1, 0.1].map((x, i) => ({
     x,
     phase: i * Math.PI,
@@ -119,14 +119,40 @@ export function createCyclist(shirtHex: string, scale = 1.3): Cyclist {
     body.add(l.foot);
   }
 
-  const hipL = V(0, 0.9, 0.26), footP = V(0, 0, 0), knee = V(0, 0, 0), ankle = V(0, 0, 0);
+  // stand: 0 seated .. 1 out of the saddle. tuck: 0 upright .. 1 low over the bars.
+  const pose = { stand: 0, tuck: 0 };
+  const hipV = V(0, 0.9, 0.26), shV = V(0, 1.27, -0.1), elbow = V(0, 0, 0), shArm = V(0, 0, 0);
+  const place = (): void => {
+    const { stand, tuck } = pose;
+    hipV.set(0, 0.9 + 0.07 * stand, 0.26 - 0.1 * stand);
+    const th = ((45 + 12 * stand - 20 * tuck) * Math.PI) / 180;
+    shV.set(0, hipV.y + TORSO * Math.sin(th), hipV.z - TORSO * Math.cos(th));
+    torso.set(hipV, shV);
+    headMesh.position.set(0, shV.y + 0.15 - 0.04 * tuck, shV.z - 0.1);
+    helmet.position.set(0, headMesh.position.y + 0.03, headMesh.position.z);
+    for (const a of arms) {
+      shArm.set(a.side * 0.133, shV.y - 0.02, shV.z);
+      const dist = Math.min(shArm.distanceTo(a.hand), ARM * 2 - 0.01);
+      const h = Math.sqrt(Math.max(ARM * ARM - (dist / 2) * (dist / 2), 0));
+      elbow.addVectors(shArm, a.hand).multiplyScalar(0.5);
+      elbow.x += a.side * 0.85 * h;
+      elbow.y -= 0.5 * h;
+      a.upper.set(shArm, elbow);
+      a.lower.set(elbow, a.hand);
+    }
+  };
+
+  const footP = V(0, 0, 0), knee = V(0, 0, 0), ankle = V(0, 0, 0), hipL = V(0, 0, 0);
   const pedal = (wheelAngle: number): void => {
     for (const w of wheels) w.rotation.x = wheelAngle;
     const crank = wheelAngle / GEAR;
+    place();
+    // Out of the saddle the bike rocks from side to side with each pedal stroke.
+    body.rotation.z = Math.sin(crank) * pose.stand * (0.07 + 0.06 * pose.tuck);
     for (const l of legs) {
       const a = crank + l.phase;
       footP.set(l.x, bb.y - Math.sin(a) * CRANK, bb.z + Math.cos(a) * CRANK);
-      hipL.set(l.x, 0.9, 0.26);
+      hipL.set(l.x, hipV.y, hipV.z);
       // Two-bone leg: the knee bends forward.
       const dy = footP.y - hipL.y, dz = footP.z - hipL.z;
       const dist = Math.min(Math.hypot(dy, dz), THIGH + SHIN - 0.01);
@@ -146,6 +172,10 @@ export function createCyclist(shirtHex: string, scale = 1.3): Cyclist {
   return {
     group,
     pedal,
+    setPose(stand: number, tuck: number) {
+      pose.stand = Math.min(1, Math.max(0, stand));
+      pose.tuck = Math.min(1, Math.max(0, tuck));
+    },
     dispose() {
       geos.forEach((g) => g.dispose());
       materials.forEach((x) => x.dispose());

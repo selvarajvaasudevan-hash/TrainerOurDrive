@@ -4,6 +4,7 @@ import type { Route } from '@/route/route';
 import type { MapRider } from './RouteMap';
 import { type Centerline, Tracker, buildCenterline, headingY, makeFrame, roadAt, roadOffset, toLonLat } from './streetGeo';
 import { createCyclist, createSky, wheelAngleFor, HORIZON_COLOR, type Cyclist } from './streetRiders';
+import { createTraffic } from './streetTraffic';
 import { TILE_ZOOM, TileStore, lonLatToTile } from './streetTiles';
 import { CHUNK_M, buildChunk, createWindowTexture, hashString } from './streetWorld';
 
@@ -185,7 +186,13 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
 
     // ---- riders ----
     const self: Cyclist = createCyclist(SELF_COLOR, 1.5);
+    self.group.rotation.order = 'YXZ';
     scene.add(self.group);
+    const traffic = createTraffic(scene, cl, Math.round(cl.totalDistance) + 1, live.current.distance);
+    // Riding style, smoothed so the rider eases between postures.
+    const style = { grade: 0, speed: 0, stand: 0, tuck: 0, mode: 'sit' as 'sit' | 'climb' | 'sprint' | 'descent' };
+    const gp = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
+    const gq = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
     interface Peer {
       cyclist: Cyclist;
       label: HTMLDivElement;
@@ -298,9 +305,31 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       const base = roadAt(cl, d, cp);
       self.group.position.set(rp.x, rp.y, rp.z);
       self.group.rotation.y = headingY(base);
+      // Gradient over the next/last 15 m, speed from the tracker.
+      const grade = (roadAt(cl, Math.min(cl.totalDistance, d + 15), gp).y - roadAt(cl, Math.max(0, d - 15), gq).y) / 30;
+      self.group.rotation.x = Math.atan(grade);
+      style.grade += (grade - style.grade) * (1 - Math.exp(-dt / 0.8));
+      style.speed += ((isRiding ? tracker.speed() : 0) - style.speed) * (1 - Math.exp(-dt / 1.5));
+      const v = style.speed;
+      const g = style.grade;
+      // Hysteresis: easier to stay in a posture than to enter it.
+      const m = style.mode;
+      if (v < 1) style.mode = 'sit';
+      else if (v > (m === 'sprint' ? 7 : 8.3) && g > -0.02) style.mode = 'sprint';
+      else if (g > (m === 'climb' ? 0.035 : 0.05)) style.mode = 'climb';
+      else if (g < (m === 'descent' ? -0.03 : -0.045) && v > 9) style.mode = 'descent';
+      else style.mode = 'sit';
+      const wantStand = style.mode === 'climb' || style.mode === 'sprint' ? 1 : 0;
+      const wantTuck = style.mode === 'sprint' || style.mode === 'descent' ? 1 : 0;
+      const k = 1 - Math.exp(-dt / 0.35);
+      style.stand += (wantStand - style.stand) * k;
+      style.tuck += (wantTuck - style.tuck) * k;
+      self.setPose(style.stand, style.tuck);
       selfWheel += lastD < 0 ? 0 : wheelAngleFor(Math.max(0, d - lastD));
       lastD = d;
       self.pedal(selfWheel);
+
+      traffic.update(dt, d);
 
       // Others.
       for (const [id, p] of peers) {
@@ -310,6 +339,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         const q = roadOffset(cl, pd, p.lane, cp);
         const dir = roadAt(cl, pd, { x: 0, y: 0, z: 0, tx: 0, tz: -1 });
         p.cyclist.group.position.set(q.x, q.y, q.z);
+        p.cyclist.group.rotation.order = 'YXZ';
         p.cyclist.group.rotation.y = headingY(dir);
         p.wheel += p.last < 0 ? 0 : wheelAngleFor(Math.max(0, pd - p.last));
         p.last = pd;
@@ -363,6 +393,8 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         dl('data-street-chunks', chunks.size);
         dl('data-street-buildings', b);
         dl('data-street-riders', peers.size);
+        dl('data-street-traffic', traffic.count);
+        dl('data-street-style', style.mode);
         dl('data-street-quality', quality);
       }
     };
@@ -373,6 +405,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       ro.disconnect();
       store.dispose();
       for (const k of [...chunks.keys()]) dropChunk(k);
+      traffic.dispose();
       self.dispose();
       peers.forEach((p) => p.cyclist.dispose());
       peers.clear();

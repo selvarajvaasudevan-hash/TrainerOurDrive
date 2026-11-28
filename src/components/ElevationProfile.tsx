@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { type Route, profileSamples } from '@/route/route';
+import { type RouteWithWaypoints, markers, stripDistanceSuffix } from '@/route/routeWaypoints';
 
 const W = 1000;
 const H = 200;
@@ -43,6 +44,16 @@ export function ElevationProfile({ route, distance, others = [], compact = false
     };
   }, [route]);
 
+  // Distance markers from the GPX ("1 km", "Finish (11.72 km)") as ticks along the bottom.
+  const ticks = useMemo(
+    () =>
+      markers((route as RouteWithWaypoints).waypoints).map((m) => ({
+        x: Math.min(1, Math.max(0, m.distance / route.totalDistance)),
+        label: stripDistanceSuffix(m.name) || m.name,
+      })),
+    [route],
+  );
+
   const done = Math.min(1, Math.max(0, distance / route.totalDistance));
   const clipId = 'profile-done';
 
@@ -58,6 +69,17 @@ export function ElevationProfile({ route, distance, others = [], compact = false
           <path d={area} className="profile__area" />
           <path d={area} className="profile__area profile__area--done" clipPath={`url(#${clipId})`} />
           <path d={line} className="profile__line" vectorEffect="non-scaling-stroke" />
+          {ticks.map((t, i) => (
+            <line
+              key={i}
+              x1={t.x * W}
+              x2={t.x * W}
+              y1={H * 0.86}
+              y2={H}
+              className="profile__tick"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
           {others.map((o) => {
             const x = Math.min(1, Math.max(0, o.distance / route.totalDistance)) * W;
             return (
@@ -83,6 +105,19 @@ export function ElevationProfile({ route, distance, others = [], compact = false
         </svg>
         <span className="profile__axis profile__axis--top">{Math.round(max)} m</span>
         <span className="profile__axis profile__axis--bottom">{Math.round(min)} m</span>
+        {ticks.map((t, i) =>
+          // Right at the start the label would cover the elevation axis label: the tick says enough.
+          t.x < 0.04 ? null : (
+            <span
+              key={i}
+              className="profile__tick-label"
+              // The last label sits inside the strip rather than half off it.
+              style={{ left: `${t.x * 100}%`, transform: t.x > 0.97 ? 'translateX(-100%)' : 'translateX(-50%)' }}
+            >
+              {t.label}
+            </span>
+          ),
+        )}
       </div>
       <figcaption className="profile__scale">
         <span>0 km</span>

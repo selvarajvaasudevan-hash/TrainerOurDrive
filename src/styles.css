@@ -441,6 +441,29 @@ input[type='range'] {
   stroke: var(--muted);
 }
 
+/* Distance markers from the GPX ("1 km") along the bottom of the strip. */
+.profile__tick {
+  stroke: var(--text);
+  stroke-width: 1;
+  opacity: 0.55;
+}
+
+.profile__tick-label {
+  position: absolute;
+  bottom: 2px;
+  font-size: 0.65rem;
+  line-height: 1;
+  color: var(--muted);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (max-width: 700px) {
+  .profile__tick-label {
+    display: none;
+  }
+}
+
 /* Map */
 .route-map {
   position: relative;
@@ -850,6 +873,127 @@ body.ride-view-open {
 .finish-banner--floating.finish-banner--done {
   top: 50%;
   transform: translate(-50%, -50%);
+}
+
+/* Route video */
+.route-video {
+  position: relative;
+  height: 320px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+}
+
+.route-video--full {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  border-radius: 0;
+}
+
+/* Plain video layer: no filters or transforms on it, so the browser can hand the frames
+   straight to the GPU compositor (1080p on integrated graphics). */
+.route-video__video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+
+.route-video__pick {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 16px;
+  text-align: center;
+  color: #eef0f4;
+}
+
+.route-video__pick p {
+  margin: 0;
+  max-width: 44ch;
+}
+
+.route-video__controls {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgb(15 17 21 / 0.82);
+  color: #eef0f4;
+}
+
+.route-video__controls .btn {
+  padding: 4px 8px;
+  font-size: 0.8rem;
+}
+
+.route-video__label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+  padding: 0 4px;
+}
+
+.route-video__offset {
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  min-width: 4.2em;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #f97316;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.route-video__debug {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  z-index: 2;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.75);
+  color: #9cff9c;
+  font: 12px/1.35 var(--mono);
+  white-space: pre;
+  pointer-events: none;
+}
+
+/* In the full-screen view: above the bottom strip, and the debug box clear of the
+   view buttons and riders panel. */
+.route-video--full .route-video__controls {
+  bottom: calc(var(--rv-bottom, 150px) + 24px);
+  left: 12px;
+}
+
+.route-video--full .route-video__debug {
+  top: auto;
+  right: 12px;
+  bottom: calc(var(--rv-bottom, 150px) + 24px);
+}
+
+/* Over a playing video, a blurred backdrop is re-blurred every frame, which is heavy on
+   integrated graphics. Panels over the video get a solid background instead. */
+.ride-view:has(.route-video) .glass,
+.ride-view:has(.route-video) .rv-stat {
+  backdrop-filter: none;
+  background: rgb(24 27 34 / 0.9);
 }
 
 /* Account */

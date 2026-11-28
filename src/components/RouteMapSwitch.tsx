@@ -1,23 +1,28 @@
 import { type ComponentProps, type ComponentType, Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { hasVideoTiming } from '@/store/video';
 import { RouteMap } from './RouteMap';
 import type { Route3DProps } from './Route3DMap';
 import type { Route3DStreetProps } from './Route3DStreet';
+import { RouteVideo } from './RouteVideo';
 
 type MapProps = ComponentProps<typeof RouteMap>;
-type Mode = '2d' | '3d' | 'street';
+type Mode = '2d' | '3d' | 'street' | 'video';
 
 const MODES: { id: Mode; label: string }[] = [
   { id: '2d', label: 'Flat' },
   { id: '3d', label: '3D map' },
   { id: 'street', label: 'Street' },
+  { id: 'video', label: 'Video' },
 ];
+
+const LABEL: Record<Mode, string> = { '2d': 'flat map', '3d': '3D map', street: 'street view', video: 'video' };
 
 const MODE_KEY = 'routeMapMode';
 
 function loadMode(): Mode {
   try {
     const saved = localStorage.getItem(MODE_KEY);
-    return saved === '2d' || saved === 'street' ? saved : '3d';
+    return saved === '2d' || saved === 'street' || saved === 'video' ? saved : '3d';
   } catch {
     return '3d';
   }
@@ -66,7 +71,15 @@ const Route3DStreet = lazy<ComponentType<Route3DStreetProps>>(() =>
  * The route map, in 3D when the browser can do it and flat otherwise, with a
  * button to switch. The choice is remembered. Takes the same props as RouteMap.
  */
-const FALLBACKS: Record<Mode, Mode[]> = { street: ['street', '3d', '2d'], '3d': ['3d', '2d'], '2d': ['2d'] };
+const FALLBACKS: Record<Mode, Mode[]> = {
+  video: ['video', 'street', '3d', '2d'],
+  street: ['street', '3d', '2d'],
+  '3d': ['3d', '2d'],
+  '2d': ['2d'],
+};
+
+/** Views that draw with WebGL. The flat map and the video don't need it. */
+const NEEDS_WEBGL: Mode[] = ['3d', 'street'];
 
 export function RouteMapSwitch(props: MapProps) {
   const [mode, setMode] = useState<Mode>(loadMode);
@@ -75,9 +88,14 @@ export function RouteMapSwitch(props: MapProps) {
   const supported = webglAvailable();
   const failStreet = useCallback(() => setFailed((f) => (f.includes('street') ? f : [...f, 'street'])), []);
   const fail3d = useCallback(() => setFailed((f) => (f.includes('3d') ? f : [...f, '3d'])), []);
+  const failVideo = useCallback(() => setFailed((f) => (f.includes('video') ? f : [...f, 'video'])), []);
 
-  const wanted: Mode = supported ? mode : '2d';
-  const use: Mode = FALLBACKS[wanted].find((m) => !failed.includes(m)) ?? '2d';
+  // The Video view is offered only for routes with timing a video can follow.
+  const hasVideo = hasVideoTiming(props.route);
+  const available = (m: Mode) => (m === 'video' ? hasVideo : !NEEDS_WEBGL.includes(m) || supported);
+  // A saved choice this route can't show (no video timing, no WebGL) quietly becomes the next one down.
+  const wanted: Mode = FALLBACKS[mode].find(available) ?? '2d';
+  const use: Mode = FALLBACKS[wanted].find((m) => available(m) && !failed.includes(m)) ?? '2d';
 
   const choose = (next: Mode) => {
     setMode(next);
@@ -93,15 +111,15 @@ export function RouteMapSwitch(props: MapProps) {
       // In the full-screen view the buttons float under the Exit button.
       style={props.full ? { position: 'absolute', top: 64, right: 16, zIndex: 30, display: 'flex', gap: 6 } : undefined}
     >
-      {MODES.map((m) => (
+      {MODES.filter((m) => m.id !== 'video' || hasVideo).map((m) => (
         <button
           key={m.id}
           type="button"
           className="btn btn--secondary"
           style={m.id === use ? { outline: '2px solid #f97316', outlineOffset: -2 } : undefined}
           aria-pressed={m.id === use}
-          disabled={!supported && m.id !== '2d'}
-          title={!supported && m.id !== '2d' ? 'This browser cannot draw 3D views (no WebGL).' : undefined}
+          disabled={!available(m.id)}
+          title={!available(m.id) ? 'This browser cannot draw 3D views (no WebGL).' : undefined}
           onClick={() => choose(m.id)}
         >
           {m.id === wanted && failed.includes(m.id) ? `Retry ${m.label}` : m.label}
@@ -115,10 +133,13 @@ export function RouteMapSwitch(props: MapProps) {
       {buttons}
       {use !== wanted && !props.full && (
         <p className="muted small">
-          The {wanted === 'street' ? 'street view' : '3D map'} couldn't start, so this is the {use === '3d' ? '3D map' : 'flat map'}.
+          The {LABEL[wanted]} couldn't start, so this is the {LABEL[use]}.
         </p>
       )}
-      {use === 'street' ? (
+      {use === 'video' ? (
+        // Only the video is mounted: no Street or 3D scene is drawn behind it.
+        <RouteVideo {...props} onFail={failVideo} />
+      ) : use === 'street' ? (
         <Suspense fallback={<p className="muted small">Loading the street view…</p>}>
           <Route3DStreet {...props} onFail={failStreet} />
         </Suspense>

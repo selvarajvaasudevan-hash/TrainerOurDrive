@@ -74,6 +74,7 @@ describe('MapTiler satellite TileJSON', () => {
 describe('overlay panels', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     reloadOverlay();
   });
 
@@ -159,12 +160,34 @@ describe('overlay panels', () => {
     expect(html).toContain('Overlay <!-- -->off');
   });
 
+  // The key is set per test: these must pass whatever the build machine's environment holds.
   it('has no satellite panel without a MapTiler key, and no riders panel outside a room', () => {
+    vi.stubEnv('VITE_MAPTILER_KEY', '');
     stubStorage();
     reloadOverlay();
     const html = layout();
     expect(html).not.toContain('>Satellite<');
     expect(html).not.toContain('>Riders<');
+  });
+
+  it('shows the satellite panel, with MapTiler’s logo and credits, when there is a key', () => {
+    vi.stubEnv('VITE_MAPTILER_KEY', 'dummy-key');
+    stubStorage();
+    reloadOverlay();
+    const html = layout();
+    expect(html).toContain('>Satellite<');
+    expect(html).toContain('rv-satellite__map');
+    expect(html).toContain('https://api.maptiler.com/resources/logo.svg');
+    expect(html).toContain('© MapTiler');
+    expect(html).toContain('© OpenStreetMap contributors');
+    expect(html).not.toContain('>Riders<'); // still not in a room
+  });
+
+  it('hides the satellite panel when its panel is folded (the map isn’t created)', async () => {
+    vi.stubEnv('VITE_MAPTILER_KEY', 'dummy-key');
+    const html = await layoutWithSaved({ hidden: false, collapsed: { map: true } });
+    expect(html).toContain('>Satellite<');
+    expect(html).not.toContain('rv-satellite__map');
   });
 });
 

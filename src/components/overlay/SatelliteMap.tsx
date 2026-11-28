@@ -1,7 +1,7 @@
 import 'leaflet/dist/leaflet.css';
 import type * as Leaflet from 'leaflet';
 import { useEffect, useRef } from 'react';
-import { MAPTILER_KEY } from '@/config';
+import { mapTilerKey } from '@/config';
 import { type Route, pointAt } from '@/route/route';
 import { SELF_COLOR, riderColor } from '../riderColors';
 import type { MapRider } from '../RouteMap';
@@ -29,7 +29,7 @@ export function SatelliteMap({ route, distance, others }: { route: Route; distan
   live.current = { distance, others };
 
   useEffect(() => {
-    const key = MAPTILER_KEY;
+    const key = mapTilerKey();
     const host = el.current;
     const fail = () => useOverlay.getState().setSatelliteFailed();
     if (!key || !host) {

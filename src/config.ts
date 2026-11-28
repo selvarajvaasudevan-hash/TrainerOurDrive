@@ -12,8 +12,12 @@ export const SUPABASE_KEY: string | null = import.meta.env.VITE_SUPABASE_PUBLISH
 /**
  * MapTiler key for the ride view's satellite map. Public by design (it goes to every browser);
  * restrict it to this site's domains in MapTiler Cloud. Without it the satellite panel is hidden.
+ * Read when called rather than once at load, so tests can set it per test (vi.stubEnv) instead
+ * of depending on whatever the build machine has.
  */
-export const MAPTILER_KEY: string | null = import.meta.env.VITE_MAPTILER_KEY?.trim() || null;
+export function mapTilerKey(): string | null {
+  return import.meta.env.VITE_MAPTILER_KEY?.trim() || null;
+}
 
 /** Readings older than this are shown as "--". */
 export const STALE_AFTER_MS = 3000;

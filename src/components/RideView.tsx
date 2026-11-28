@@ -10,7 +10,7 @@ import type { Route } from '@/route/route';
 import { type Reading, useLive } from '@/store/live';
 import { useRide } from '@/store/ride';
 import { useRoom } from '@/store/room';
-import { MAPTILER_KEY } from '@/config';
+import { mapTilerKey } from '@/config';
 import { ElevationProfile } from './ElevationProfile';
 import { FinishBanner } from './FinishBanner';
 import { DEBUG, FpsMeter } from './overlay/FpsMeter';
@@ -74,7 +74,7 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
   const satelliteFailed = useOverlay((s) => s.satelliteFailed);
   const toggleHidden = useOverlay((s) => s.toggleHidden);
   const inRoom = useRoom((s) => s.status === 'joined');
-  const showSatellite = MAPTILER_KEY !== null && !satelliteFailed;
+  const showSatellite = mapTilerKey() !== null && !satelliteFailed;
   const showProfile = !hidden && !profileCollapsed;
 
   const className = ['ride-view', hidden ? 'rv--overlay-off' : '', showProfile ? '' : 'rv--profile-collapsed']

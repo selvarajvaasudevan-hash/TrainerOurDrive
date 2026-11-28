@@ -47,6 +47,12 @@ function block(xml: string, section: string): string | null {
   return new RegExp(`<(?:[\\w.-]+:)?${section}\\b[^>]*>([\\s\\S]*?)</(?:[\\w.-]+:)?${section}\\s*>`).exec(xml)?.[1] ?? null;
 }
 
+function numberOrNull(text: string | null): number | null {
+  if (text === null || text === '') return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
 function routeName(xml: string, fallback: string): string {
   for (const section of ['trk', 'metadata', 'rte']) {
     const inner = block(xml, section);
@@ -77,7 +83,14 @@ export function parseGpx(xml: string, fallbackName = 'GPX route'): Route {
     if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue;
     const eleText = childText(inner, 'ele');
     const ele = eleText === null || eleText === '' ? null : Number(eleText);
-    raw.push({ lat, lon, ele: ele !== null && Number.isFinite(ele) ? ele : null });
+    const point: RawPoint = { lat, lon, ele: ele !== null && Number.isFinite(ele) ? ele : null };
+    // Video-sync GPX (sync:videoTime) and recorded tracks (<time>): kept per point for the video view.
+    const videoTime = numberOrNull(childText(inner, 'videoTime'));
+    if (videoTime !== null) point.videoTime = videoTime;
+    const timeText = childText(inner, 'time');
+    const time = timeText ? Date.parse(timeText) : Number.NaN;
+    if (Number.isFinite(time)) point.time = time;
+    raw.push(point);
   }
 
   if (raw.length < 2) throw new Error('The GPX file has fewer than 2 track or route points.');

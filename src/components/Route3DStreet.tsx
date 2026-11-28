@@ -6,7 +6,7 @@ import { type Centerline, Tracker, buildCenterline, headingY, makeFrame, roadAt,
 import { createCyclist, createSky, wheelAngleFor, HORIZON_COLOR, type Cyclist } from './streetRiders';
 import { createTraffic } from './streetTraffic';
 import { type SignSpec, createSign, pickPlaceSigns, placeSign } from './streetSigns';
-import type { RouteWithWaypoints } from '@/route/routeWaypoints';
+import { type RouteWithWaypoints, landmarks } from '@/route/routeWaypoints';
 import { TILE_ZOOM, TileStore, lonLatToTile } from './streetTiles';
 import { CHUNK_M, buildChunk, createWindowTexture, hashString } from './streetWorld';
 
@@ -190,8 +190,9 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       chunks.delete(k);
     };
 
-    // ---- place signs: GPX waypoints if the file has them, else place names from the map ----
-    const waypoints = (route as RouteWithWaypoints).waypoints;
+    // ---- place signs: GPX landmarks if the file has them, else place names from the map ----
+    // Distance markers ("1 km") are ticks on the elevation strip, not signs.
+    const waypoints = landmarks((route as RouteWithWaypoints).waypoints);
     const signs = new Map<string, { spec: SignSpec; sign: ReturnType<typeof createSign> }>();
     let signCheck = -1e9;
     const refreshSigns = (d: number): void => {

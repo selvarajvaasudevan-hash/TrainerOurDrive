@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseGpx } from './gpx';
+import type { RouteWithWaypoints } from './routeWaypoints';
 
 const gpx = (body: string, extra = '') =>
   `<?xml version="1.0" encoding="UTF-8"?>
@@ -83,5 +84,89 @@ describe('parseGpx', () => {
     expect(() => parseGpx(gpx('<trk><trkseg><trkpt lat="0" lon="0"/><trkpt lat="0" lon="0"/></trkseg></trk>'))).toThrow(
       /too short/,
     );
+  });
+});
+
+describe('parseGpx: per-point times for the video view', () => {
+  it('leaves a plain GPX exactly as before: no video or elapsed times', () => {
+    const r = parseGpx(
+      gpx(`<trk><trkseg><trkpt lat="0" lon="0"><ele>1</ele></trkpt><trkpt lat="0" lon="0.001"><ele>2</ele></trkpt></trkseg></trk>`),
+    );
+    expect(Object.keys(r).sort()).toEqual(
+      ['ascent', 'descent', 'flat', 'maxElevation', 'minElevation', 'name', 'points', 'totalDistance'].sort(),
+    );
+  });
+
+  it('keeps <time> as seconds since the first point when every point has one', () => {
+    const r = parseGpx(
+      gpx(`<trk><trkseg>
+        <trkpt lat="0" lon="0"><time>2026-01-01T08:00:00Z</time></trkpt>
+        <trkpt lat="0" lon="0.001"><time>2026-01-01T08:00:12.5Z</time></trkpt>
+        <trkpt lat="0" lon="0.002"><time>2026-01-01T08:00:30Z</time></trkpt>
+      </trkseg></trk>`),
+    );
+    expect(r.elapsedTimes).toEqual([0, 12.5, 30]);
+    expect(r.videoTimes).toBeUndefined();
+  });
+
+  it('keeps no times at all when some points lack them', () => {
+    const r = parseGpx(
+      gpx(`<trk><trkseg>
+        <trkpt lat="0" lon="0"><time>2026-01-01T08:00:00Z</time><extensions><sync:videoTime>0</sync:videoTime></extensions></trkpt>
+        <trkpt lat="0" lon="0.001"></trkpt>
+      </trkseg></trk>`),
+    );
+    expect(r.elapsedTimes).toBeUndefined();
+    expect(r.videoTimes).toBeUndefined();
+  });
+
+  it('keeps each time on the point it belongs to when a duplicate point is dropped', () => {
+    const r = parseGpx(
+      gpx(`<trk><trkseg>
+        <trkpt lat="0" lon="0"><extensions><sync:videoTime>0</sync:videoTime></extensions></trkpt>
+        <trkpt lat="0" lon="0.001"><extensions><sync:videoTime>4</sync:videoTime></extensions></trkpt>
+        <trkpt lat="0" lon="0.001"><extensions><sync:videoTime>4.1</sync:videoTime></extensions></trkpt>
+        <trkpt lat="0" lon="0.002"><extensions><sync:videoTime>9</sync:videoTime></extensions></trkpt>
+      </trkseg></trk>`),
+    );
+    expect(r.points).toHaveLength(3);
+    expect(r.videoTimes).toEqual([0, 4, 9]);
+  });
+});
+
+describe('parseGpx: waypoint kinds', () => {
+  const route = `<trk><trkseg><trkpt lat="0" lon="0"/><trkpt lat="0" lon="0.002"/><trkpt lat="0" lon="0.004"/></trkseg></trk>`;
+
+  it('treats a waypoint with no <type> as a landmark sign, its name exactly as written', () => {
+    const r = parseGpx(gpx(`<wpt lat="0" lon="0.002"><name>Café (2 km)</name></wpt>${route}`)) as RouteWithWaypoints;
+    expect(r.waypoints).toEqual([{ name: 'Café (2 km)', distance: expect.any(Number), kind: 'landmark' }]);
+  });
+
+  it('strips "(x km)" only for type "Route Landmark", not other types', () => {
+    const r = parseGpx(
+      gpx(`<wpt lat="0" lon="0.002"><name>Summit (3.1 km)</name><type>Viewpoint</type></wpt>${route}`),
+    ) as RouteWithWaypoints;
+    expect(r.waypoints).toEqual([{ name: 'Summit (3.1 km)', distance: expect.any(Number), kind: 'landmark' }]);
+  });
+
+  it('keeps a distance marker’s name and strips the distance from landmarks', () => {
+    const r = parseGpx(
+      gpx(`<wpt lat="0" lon="0.002"><name>1 km</name><type>Distance Marker</type></wpt>
+        <wpt lat="0" lon="0.004"><name>Weiler (8.38 km)</name><type>Route Landmark</type></wpt>${route}`),
+    ) as RouteWithWaypoints;
+    expect(r.waypoints?.map((w) => [w.name, w.kind])).toEqual([
+      ['1 km', 'marker'],
+      ['Weiler', 'landmark'],
+    ]);
+  });
+
+  it('snaps to the first pass of a shared spot when the file gives no distance hint', () => {
+    const loop = `<trk><trkseg><trkpt lat="0" lon="0"/><trkpt lat="0" lon="0.002"/><trkpt lat="0.002" lon="0.002"/><trkpt lat="0" lon="0"/></trkseg></trk>`;
+    const plain = parseGpx(gpx(`<wpt lat="0" lon="0"><name>Gate</name></wpt>${loop}`)) as RouteWithWaypoints;
+    expect(plain.waypoints?.[0]!.distance).toBe(0);
+    const hinted = parseGpx(
+      gpx(`<wpt lat="0" lon="0"><name>Finish</name><extensions><sync:distance>700</sync:distance></extensions></wpt>${loop}`),
+    ) as RouteWithWaypoints;
+    expect(hinted.waypoints?.[0]!.distance).toBeCloseTo(plain.totalDistance, 6);
   });
 });

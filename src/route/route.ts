@@ -23,6 +23,17 @@ export interface Route {
   maxElevation: number;
   /** True when the GPX had no elevation at all, so the route is flat. */
   flat: boolean;
+  /**
+   * Seconds into the route's video at each point, aligned 1:1 with `points`. Only set when
+   * every kept point had one (`sync:videoTime` in a video-sync GPX).
+   */
+  videoTimes?: number[];
+  /**
+   * Seconds since the first point, from each point's <time>, aligned 1:1 with `points`. Only
+   * set when every kept point had a time. A fallback for videos recorded with the GPX: used as
+   * video times only when a loaded video's length matches (decided when the video is loaded).
+   */
+  elapsedTimes?: number[];
 }
 
 export interface RawPoint {
@@ -30,6 +41,10 @@ export interface RawPoint {
   lon: number;
   /** null when the GPX point had no usable <ele>. */
   ele: number | null;
+  /** `sync:videoTime`, s; null or missing when the point has none. */
+  videoTime?: number | null;
+  /** <time> as Unix ms; null or missing when the point has none. */
+  time?: number | null;
 }
 
 /** Points closer than this to the previous one are dropped (duplicate fixes). */
@@ -74,6 +89,8 @@ export function buildRoute(name: string, raw: RawPoint[]): Route {
   const { ele, flat } = fillElevation(raw);
 
   const points: RoutePoint[] = [];
+  // The raw points that survive, so per-point times stay attached to the right point.
+  const kept: RawPoint[] = [];
   let distance = 0;
   for (let i = 0; i < raw.length; i++) {
     const p = raw[i]!;
@@ -84,6 +101,7 @@ export function buildRoute(name: string, raw: RawPoint[]): Route {
       distance += step;
     }
     points.push({ lat: p.lat, lon: p.lon, ele: ele[i]!, distance });
+    kept.push(p);
   }
 
   if (points.length < 2 || distance < 10) throw new Error('The route is too short to ride (under 10 m).');
@@ -97,7 +115,7 @@ export function buildRoute(name: string, raw: RawPoint[]): Route {
   }
   const eles = points.map((p) => p.ele);
 
-  return {
+  const route: Route = {
     name,
     points,
     totalDistance: distance,
@@ -107,6 +125,16 @@ export function buildRoute(name: string, raw: RawPoint[]): Route {
     maxElevation: Math.max(...eles),
     flat,
   };
+  const videoTimes = allFinite(kept.map((p) => p.videoTime));
+  if (videoTimes) route.videoTimes = videoTimes;
+  const clock = allFinite(kept.map((p) => p.time));
+  if (clock) route.elapsedTimes = clock.map((t) => (t - clock[0]!) / 1000);
+  return route;
+}
+
+/** The values when every one is a finite number, else null. */
+function allFinite(values: (number | null | undefined)[]): number[] | null {
+  return values.every((v): v is number => typeof v === 'number' && Number.isFinite(v)) ? (values as number[]) : null;
 }
 
 /** Index of the last point at or before `distance` (binary search). */

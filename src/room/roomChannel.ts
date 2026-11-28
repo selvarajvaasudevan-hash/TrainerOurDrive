@@ -1,5 +1,6 @@
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { type Member, type RiderState, parseMember, parseRiderState } from './peers';
+import type { RouteFingerprint } from './routeMatch';
 
 export interface RoomChannelEvents {
   /** Everyone currently in the room, me included. */
@@ -94,6 +95,13 @@ export class RoomChannel {
   async setTogether(on: boolean): Promise<void> {
     if (!this.me.host) return;
     this.me = { ...this.me, together: on };
+    await this.channel?.track({ ...this.me });
+  }
+
+  /** Host only: the room's route fingerprint (GPX, and video once chosen), carried in presence. */
+  async setRoute(route: RouteFingerprint): Promise<void> {
+    if (!this.me.host) return;
+    this.me = { ...this.me, route };
     await this.channel?.track({ ...this.me });
   }
 

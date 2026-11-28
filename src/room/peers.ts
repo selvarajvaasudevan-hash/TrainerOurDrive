@@ -1,4 +1,5 @@
 import type { RideStatus } from '@/ride/rideEngine';
+import { type RouteFingerprint, parseFingerprint } from './routeMatch';
 
 export const MAX_NAME_LENGTH = 40;
 /** A rider with no update for this long is shown as stale (greyed). */
@@ -32,6 +33,8 @@ export interface Member {
   host: boolean;
   /** Host only: the room has keep-together switched on. */
   together?: boolean;
+  /** Host only: the room's route (the host's GPX and video), for riders to compare their files. */
+  route?: RouteFingerprint;
 }
 
 const STATUSES: readonly RiderStatus[] = ['idle', 'ready', 'riding', 'paused', 'finished'];
@@ -76,8 +79,15 @@ export function parseMember(meta: unknown): Member | null {
   const m = meta as Record<string, unknown>;
   if (typeof m.id !== 'string' || m.id.length === 0 || m.id.length > 64) return null;
   const host = m.host === true;
-  // Only the host's flag means anything.
-  return { id: m.id, name: cleanName(m.name), host, ...(host && m.together === true ? { together: true } : {}) };
+  // Only the host's flags mean anything.
+  const route = host ? parseFingerprint(m.route) : null;
+  return {
+    id: m.id,
+    name: cleanName(m.name),
+    host,
+    ...(host && m.together === true ? { together: true } : {}),
+    ...(route ? { route } : {}),
+  };
 }
 
 export const isStale = (peer: Peer, now: number): boolean => now - peer.receivedAt > STALE_PEER_MS;

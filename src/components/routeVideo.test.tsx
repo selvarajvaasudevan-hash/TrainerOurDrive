@@ -4,8 +4,15 @@ import arnbachGpx from '../../tests/fixtures/DE_Arnbach.gpx?raw';
 import { demoRoute } from '@/route/demoRoute';
 import { parseGpx } from '@/route/gpx';
 import { buildRoute } from '@/route/route';
-import { hasVideoTiming, pickVideoTimes, routeVideoKey } from '@/store/video';
+import {
+  canAddRecordedVideo,
+  hasVideoTiming,
+  pickVideoTimes,
+  routeVideoKey,
+  videoModeAvailable,
+} from '@/store/video';
 import { ElevationProfile } from './ElevationProfile';
+import { OTHER_COLORS, SELF_COLOR, STALE_COLOR, hashString, riderColor } from './riderColors';
 import { RouteMapSwitch } from './RouteMapSwitch';
 
 const arnbach = parseGpx(arnbachGpx);
@@ -34,9 +41,21 @@ describe('choosing which times a video follows', () => {
     expect(pickVideoTimes(demoRoute(), 100)).toHaveProperty('error');
   });
 
-  it('knows which routes can have a video at all', () => {
+  it('offers Video straight away only for sync GPX files; a recorded one needs a matching video added', () => {
+    const recorded = buildRoute('rec', [
+      { lat: 0, lon: 0, ele: 0, time: 0 },
+      { lat: 0, lon: 0.001, ele: 0, time: 60_000 },
+    ]);
     expect(hasVideoTiming(arnbach)).toBe(true);
+    expect(hasVideoTiming(recorded)).toBe(false);
     expect(hasVideoTiming(demoRoute())).toBe(false);
+    expect(canAddRecordedVideo(recorded)).toBe(true);
+    expect(canAddRecordedVideo(arnbach)).toBe(false); // has its own timing
+    expect(canAddRecordedVideo(demoRoute())).toBe(false); // nothing to line up with
+    const file = new File([new Uint8Array(4)], 'ride.mp4');
+    expect(videoModeAvailable(recorded, null)).toBe(false);
+    expect(videoModeAvailable(recorded, file)).toBe(true);
+    expect(videoModeAvailable(demoRoute(), file)).toBe(false);
   });
 
   it('identifies a route by name, point count and length, so a reloaded GPX finds its video', () => {
@@ -53,6 +72,20 @@ describe('the Video view in the view switch', () => {
   it('offers Video only for routes with video timing', () => {
     expect(renderToString(<RouteMapSwitch {...props()} />)).toContain('>Video<');
     expect(renderToString(<RouteMapSwitch {...props(demoRoute())} />)).not.toContain('>Video<');
+    expect(renderToString(<RouteMapSwitch {...props()} />)).not.toContain('Add video');
+  });
+
+  it('offers "Add video…" instead of Video on a recorded GPX', () => {
+    // Once a matching video is added the store holds its file and Video appears; that rule is
+    // videoModeAvailable, tested above. (Server rendering reads a store's initial state, so it
+    // can't show the after-state here.)
+    const recorded = buildRoute('rec', [
+      { lat: 0, lon: 0, ele: 0, time: 0 },
+      { lat: 0, lon: 0.001, ele: 0, time: 60_000 },
+    ]);
+    const html = renderToString(<RouteMapSwitch {...props(recorded)} />);
+    expect(html).toContain('Add video…');
+    expect(html).not.toContain('>Video<');
   });
 
   it('shows only the video (and the file picker) when Video is chosen, even without WebGL', () => {
@@ -68,6 +101,32 @@ describe('the Video view in the view switch', () => {
     const html = renderToString(<RouteMapSwitch {...props(demoRoute())} />);
     expect(html).not.toContain('route-video');
     expect(html).not.toContain("couldn't start");
+  });
+});
+
+describe('rider pointers on the elevation strip', () => {
+  it('labels each other rider with their name and gap, in their own colour', () => {
+    const html = renderToString(
+      <ElevationProfile
+        route={arnbach}
+        distance={1000}
+        mySpeed={10}
+        others={[
+          { id: 'asha', name: 'Asha', distance: 1120, stale: false },
+          { id: 'ben', name: 'Ben', distance: 960, stale: true },
+        ]}
+      />,
+    );
+    expect(html).toMatch(/Asha(<!-- -->)? (<!-- -->)?\+120 m · 12 s/);
+    expect(html).toMatch(/Ben(<!-- -->)? (<!-- -->)?−40 m · 4 s/);
+    expect(html).toContain(`stroke:${riderColor('asha')}`);
+    expect(html).toContain(`stroke:${STALE_COLOR}`); // no signal: grey
+    expect(html).toContain('profile__marker'); // me, in orange (#f97316, the accent)
+  });
+
+  it('gives a rider the same colour as in the street view', () => {
+    expect(riderColor('asha')).toBe(OTHER_COLORS[hashString('asha') % OTHER_COLORS.length]);
+    expect(SELF_COLOR).toBe('#f97316');
   });
 });
 

@@ -12,10 +12,14 @@ import { RoomCard } from '@/components/RoomCard';
 import { SupportBanner } from '@/components/SupportBanner';
 import { TrainerCard } from '@/components/TrainerCard';
 import { initAutoRide } from '@/ride/autoRide';
+import { initSimRider, simWatts } from '@/dev/simRider';
 
 export function App() {
   // Start and pause rides by pedalling.
   useEffect(() => initAutoRide(), []);
+  // Testing aid: ?sim=<watts> rides at constant power with no trainer.
+  useEffect(() => initSimRider(), []);
+  const sim = simWatts();
 
   return (
     <div className="app">
@@ -23,6 +27,13 @@ export function App() {
         <h1>TrainerOurDrive</h1>
         <p className="muted">Milestone 5: accounts and saved rides, on top of group rooms</p>
       </header>
+
+      {sim !== null && (
+        <div className="banner banner--sim" role="status">
+          Simulated rider: riding at {sim} W with no trainer (<code>?sim={sim}</code>). For testing only; resistance
+          commands go nowhere. Start with <strong>Start ride</strong> or the host's countdown.
+        </div>
+      )}
 
       <SupportBanner />
 

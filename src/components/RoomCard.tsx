@@ -4,6 +4,8 @@ import { describeGap, isStale, type Member, type Peer, type RiderStatus } from '
 import { roomCodeFromUrl } from '@/room/roomCode';
 import { COUNTDOWN_MS, createAndJoin, joinRoom, leaveRoom, myState, setKeepTogether, startGroupRide } from '@/room/roomSession';
 import { roomsConfigured } from '@/room/supabase';
+import { videoNotice } from '@/room/routeMatch';
+import { routeVideoKey, useVideo } from '@/store/video';
 import { useRide } from '@/store/ride';
 import { useRoom } from '@/store/room';
 
@@ -120,6 +122,10 @@ function InRoom() {
   const myId = useRoom((s) => s.myId);
   const countdownEndsAt = useRoom((s) => s.countdownEndsAt);
   const notice = useRoom((s) => s.notice);
+  const hostRoute = useRoom((s) => s.hostRoute);
+  const route = useRide((s) => s.route);
+  const videoFile = useVideo((s) => (route ? (s.files[routeVideoKey(route)] ?? null) : null));
+  const video = route ? videoNotice({ host: hostRoute, iAmHost: isHost, route, file: videoFile }) : null;
   const together = useRoom((s) => s.together);
   const ride = useRide((s) => s.ride);
   const now = useNow(250);
@@ -158,6 +164,11 @@ function InRoom() {
         </p>
       )}
       {notice && secondsLeft === null && <p className="small">{notice}</p>}
+      {video && (
+        <p className="small room-video-notice" role="status">
+          🎬 {video}
+        </p>
+      )}
 
       <RiderList members={members} peers={peers} myId={myId} me={me} now={now} />
 

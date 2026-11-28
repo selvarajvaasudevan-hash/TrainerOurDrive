@@ -9,6 +9,7 @@ import { type SignSpec, createSign, pickPlaceSigns, placeSign } from './streetSi
 import { type RouteWithWaypoints, landmarks } from '@/route/routeWaypoints';
 import { TILE_ZOOM, TileStore, lonLatToTile } from './streetTiles';
 import { CHUNK_M, buildChunk, createWindowTexture, hashString } from './streetWorld';
+import { SELF_COLOR, riderColor } from './riderColors';
 
 export interface Route3DStreetProps {
   route: Route;
@@ -21,9 +22,6 @@ export interface Route3DStreetProps {
   onFail?: () => void;
 }
 
-const SELF_COLOR = '#f97316';
-const OTHER_COLORS = ['#3b82f6', '#22c55e', '#a855f7', '#ef4444', '#eab308', '#06b6d4', '#ec4899'];
-const STALE_COLOR = '#9aa1ae';
 const SELF_LANE = 1.5;
 const CAM_BACK_M = 5.0;
 const CAM_HEIGHT_M = 2.5;
@@ -243,7 +241,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       const seen = new Set<string>();
       for (const r of list) {
         seen.add(r.id);
-        const color = r.stale ? STALE_COLOR : OTHER_COLORS[hashString(r.id) % OTHER_COLORS.length]!;
+        const color = riderColor(r.id, r.stale);
         let p = peers.get(r.id);
         if (p && p.color !== color) {
           scene.remove(p.cyclist.group);

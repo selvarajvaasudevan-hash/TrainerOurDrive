@@ -7,7 +7,10 @@ import type { Member, RiderState } from './peers';
 import { createRoom, fetchRoom } from './roomApi';
 import { RoomChannel } from './roomChannel';
 import { normalizeRoomCode } from './roomCode';
+import { type RouteFingerprint, fingerprintOf, reattachLocal, sameGpx } from './routeMatch';
 import { routeFromShared, shareRoute } from './routeShare';
+import type { Route } from '@/route/route';
+import { routeVideoKey, useVideo } from '@/store/video';
 import { supabase } from './supabase';
 
 /** Group start countdown, ms. */
@@ -18,6 +21,9 @@ const SEND_EVERY_MS = 1000;
 let channel: RoomChannel | null = null;
 let sendTimer: ReturnType<typeof setInterval> | null = null;
 let startTimer: ReturnType<typeof setTimeout> | null = null;
+/** Host only: the GPX the room was created from (unthinned), for the room's route fingerprint. */
+let hostLocal: Route | null = null;
+let stopWatchingVideo: (() => void) | null = null;
 
 const room = () => useRoom.getState();
 
@@ -53,10 +59,34 @@ function setUrlRoom(code: string | null): void {
   window.history.replaceState(null, '', url);
 }
 
+/** The host's GPX, plus their video's size and length once one is chosen and loaded. */
+function hostFingerprint(): RouteFingerprint | null {
+  if (!hostLocal) return null;
+  const key = routeVideoKey(hostLocal);
+  const v = useVideo.getState();
+  const file = v.files[key];
+  const durationS = v.durations[key];
+  return fingerprintOf(hostLocal, file && durationS ? { size: file.size, durationS } : null);
+}
+
+/** Host only: keeps the room's fingerprint up to date as the host picks or changes the video. */
+function watchHostVideo(): void {
+  stopWatchingVideo?.();
+  let sent = JSON.stringify(hostFingerprint());
+  stopWatchingVideo = useVideo.subscribe(() => {
+    const fp = hostFingerprint();
+    const json = JSON.stringify(fp);
+    if (!fp || json === sent) return;
+    sent = json;
+    void channel?.setRoute(fp).catch(() => undefined);
+  });
+}
+
 async function connect(code: string, host: boolean): Promise<void> {
   const db = await supabase();
   const s = room();
-  const me: Member = { id: s.myId, name: displayName(s.name), host };
+  const fp = host ? hostFingerprint() : null;
+  const me: Member = { id: s.myId, name: displayName(s.name), host, ...(fp ? { route: fp } : {}) };
   const next = new RoomChannel(db, code, me, {
     onMembers: (members) => room().setMembers(members),
     onState: (state) => room().upsertPeer(state, Date.now()),
@@ -67,6 +97,7 @@ async function connect(code: string, host: boolean): Promise<void> {
   });
   await next.join();
   channel = next;
+  if (host) watchHostVideo();
   room().patch({ status: 'joined', code, isHost: host, error: null });
   setUrlRoom(code);
   next.sendState(myState());
@@ -94,8 +125,11 @@ export async function createAndJoin(name: string): Promise<void> {
     const shared = shareRoute(route);
     const db = await supabase();
     const code = await createRoom(db, route.name, shared);
-    // Ride the same thinned route as everyone else, so distances match exactly.
-    loadRoute(routeFromShared(route.name, shared));
+    // Ride the same thinned route as everyone else, so distances match exactly, with this
+    // GPX's video timing and markers put back on it (they never travel through the room).
+    const roomRoute = routeFromShared(route.name, shared);
+    hostLocal = route;
+    loadRoute(reattachLocal(roomRoute, route) ?? roomRoute);
     await connect(code, true);
   } catch (err) {
     room().reset();
@@ -117,7 +151,11 @@ export async function joinRoom(name: string, codeInput: string): Promise<void> {
     const db = await supabase();
     const record = await fetchRoom(db, code);
     if (!record) throw new Error(`No room ${code}. Check the code; rooms last 14 days.`);
-    if (!loadRoute(routeFromShared(record.routeName, record.route))) {
+    // The room's route; if this rider already loaded the same GPX on this computer, its video
+    // timing and markers go back on it. A different GPX is simply not attached.
+    const roomRoute = routeFromShared(record.routeName, record.route);
+    const local = useVideo.getState().local;
+    if (!loadRoute((local && reattachLocal(roomRoute, local)) ?? roomRoute)) {
       throw new Error('End your current ride before joining a room.');
     }
     await connect(code, false);
@@ -127,7 +165,35 @@ export async function joinRoom(name: string, codeInput: string): Promise<void> {
   }
 }
 
+/**
+ * A rider in a room loads their own copy of the room's GPX: its video timing and markers are
+ * put on the room's route. Nothing is sent to the room. A different GPX changes nothing.
+ */
+export function attachLocalGpx(local: Route): { ok: boolean; message: string } {
+  useVideo.getState().setLocal(local);
+  if (rideIsInProgress()) return { ok: false, message: 'Finish your ride first, then load your GPX.' };
+  const host = room().hostRoute;
+  if (host && !sameGpx(host, local)) {
+    return {
+      ok: false,
+      message: `That GPX isn't the room's route (the room rides ${host.name}, ${host.points} points, ${(host.distanceM / 1000).toFixed(2)} km). Nothing changed.`,
+    };
+  }
+  const current = useRide.getState().route;
+  const attached = current ? reattachLocal(current, local) : null;
+  if (!attached || !loadRoute(attached)) {
+    return { ok: false, message: "That GPX doesn't line up with the room's route, so the room's route is used as it is." };
+  }
+  return {
+    ok: true,
+    message: attached.videoTimes ? 'Your GPX is attached: choose its video in the Video view.' : 'Your GPX is attached: its markers now show on the route.',
+  };
+}
+
 export async function leaveRoom(): Promise<void> {
+  stopWatchingVideo?.();
+  stopWatchingVideo = null;
+  hostLocal = null;
   if (sendTimer) clearInterval(sendTimer);
   sendTimer = null;
   cancelCountdown();

@@ -44,6 +44,7 @@ export function RouteVideo({ route, distance, riding, full = false, onFail }: Ro
   const key = routeVideoKey(route);
   const file = useVideo((s) => s.files[key] ?? null);
   const setFile = useVideo((s) => s.setFile);
+  const setDuration = useVideo((s) => s.setDuration);
 
   const video = useRef<HTMLVideoElement>(null);
   const debugBox = useRef<HTMLPreElement>(null);
@@ -113,6 +114,7 @@ export function RouteVideo({ route, distance, riding, full = false, onFail }: Ro
     const s = new VideoSync(index);
     s.offset = offset;
     sync.current = s;
+    setDuration(key, v.duration);
     setMessage(null);
     setStatus('ready');
   };

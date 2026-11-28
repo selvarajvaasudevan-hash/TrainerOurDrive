@@ -1,5 +1,22 @@
-import { type ComponentProps, type ComponentType, Suspense, lazy, useCallback, useEffect, useState } from 'react';
-import { hasVideoTiming } from '@/store/video';
+import {
+  type ChangeEvent,
+  type ComponentProps,
+  type ComponentType,
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  canAddRecordedVideo,
+  pickVideoTimes,
+  probeVideoDuration,
+  routeVideoKey,
+  useVideo,
+  videoModeAvailable,
+} from '@/store/video';
 import { RouteMap } from './RouteMap';
 import type { Route3DProps } from './Route3DMap';
 import type { Route3DStreetProps } from './Route3DStreet';
@@ -90,8 +107,13 @@ export function RouteMapSwitch(props: MapProps) {
   const fail3d = useCallback(() => setFailed((f) => (f.includes('3d') ? f : [...f, '3d'])), []);
   const failVideo = useCallback(() => setFailed((f) => (f.includes('video') ? f : [...f, 'video'])), []);
 
-  // The Video view is offered only for routes with timing a video can follow.
-  const hasVideo = hasVideoTiming(props.route);
+  // The Video view: offered for a sync GPX, or once a matching video is added to a recorded one.
+  const videoKey = routeVideoKey(props.route);
+  const videoFile = useVideo((s) => s.files[videoKey] ?? null);
+  const hasVideo = videoModeAvailable(props.route, videoFile);
+  const [addError, setAddError] = useState<string | null>(null);
+  const addInput = useRef<HTMLInputElement>(null);
+  useEffect(() => setAddError(null), [videoKey]);
   const available = (m: Mode) => (m === 'video' ? hasVideo : !NEEDS_WEBGL.includes(m) || supported);
   // A saved choice this route can't show (no video timing, no WebGL) quietly becomes the next one down.
   const wanted: Mode = FALLBACKS[mode].find(available) ?? '2d';
@@ -102,6 +124,26 @@ export function RouteMapSwitch(props: MapProps) {
     setFailed([]);
     saveMode(next);
   };
+
+  // "Add video…" on a recorded GPX: accept the file only if its length matches the recording.
+  const addVideo = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAddError(null);
+    try {
+      const picked = pickVideoTimes(props.route, await probeVideoDuration(file));
+      if ('error' in picked) {
+        setAddError(picked.error);
+        return;
+      }
+      useVideo.getState().setFile(videoKey, file);
+      choose('video');
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : String(err));
+    }
+  };
+  const offerAdd = canAddRecordedVideo(props.route) && !videoFile;
 
   const buttons = (
     <div
@@ -125,12 +167,32 @@ export function RouteMapSwitch(props: MapProps) {
           {m.id === wanted && failed.includes(m.id) ? `Retry ${m.label}` : m.label}
         </button>
       ))}
+      {offerAdd && (
+        <button
+          type="button"
+          className="btn btn--secondary"
+          title="This GPX was recorded with timestamps: add the video recorded with it to ride along."
+          onClick={() => addInput.current?.click()}
+        >
+          Add video…
+        </button>
+      )}
+      <input ref={addInput} type="file" accept="video/mp4" hidden onChange={(e) => void addVideo(e)} />
     </div>
   );
 
   return (
     <>
       {buttons}
+      {addError && (
+        <p
+          className="device-card__error"
+          role="alert"
+          style={props.full ? { position: 'absolute', top: 110, right: 16, zIndex: 30, maxWidth: 360 } : undefined}
+        >
+          {addError}
+        </p>
+      )}
       {use !== wanted && !props.full && (
         <p className="muted small">
           The {LABEL[wanted]} couldn't start, so this is the {LABEL[use]}.

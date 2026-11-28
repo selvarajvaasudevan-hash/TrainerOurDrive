@@ -19,6 +19,8 @@ import { rideInProgress, saveAutoStart, useRide } from '@/store/ride';
 import { useOtherRiders } from '@/hooks/useOtherRiders';
 import { openRideView } from '@/ride/rideView';
 import { useRoom } from '@/store/room';
+import { attachLocalGpx } from '@/room/roomSession';
+import { useVideo } from '@/store/video';
 import { ElevationProfile } from './ElevationProfile';
 import { FinishBanner } from './FinishBanner';
 import { RouteMapSwitch } from './RouteMapSwitch';
@@ -50,7 +52,7 @@ export function RidePanel() {
       </div>
 
       {inRoom ? (
-        <p className="muted small">You're in a room: everyone rides the room's route. Leave the room to change it.</p>
+        <RoomGpx locked={rideInProgress(ride)} />
       ) : (
         <RoutePicker locked={rideInProgress(ride)} hasRoute={route !== null} />
       )}
@@ -68,7 +70,7 @@ export function RidePanel() {
           {!viewOpen && (
             <RouteMapSwitch route={route} distance={ride.distance} riding={ride.status === 'riding'} others={others} />
           )}
-          <ElevationProfile route={route} distance={ride.distance} others={others} />
+          <ElevationProfile route={route} distance={ride.distance} others={others} mySpeed={ride.speed} />
           <RideTiles route={route} ride={ride} />
           <DifficultyField />
           <AutoStartField />
@@ -92,6 +94,50 @@ const STATUS_LABEL: Record<RideSnapshot['status'], string> = {
 const statusClass = (s: RideSnapshot['status']) =>
   s === 'riding' ? 'connected' : s === 'paused' ? 'reconnecting' : 'disconnected';
 
+/**
+ * In a room everyone rides the room's route. A rider can still load their own copy of its GPX:
+ * its video timing and markers are put on the room's route (nothing is sent to the room).
+ */
+function RoomGpx({ locked }: { locked: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > MAX_GPX_BYTES) {
+      setResult({ ok: false, message: `That file is ${(file.size / 1e6).toFixed(0)} MB; the limit is ${MAX_GPX_BYTES / 1e6} MB.` });
+      return;
+    }
+    try {
+      setResult(attachLocalGpx(parseGpx(await file.text(), file.name.replace(/\.gpx$/i, ''))));
+    } catch (err) {
+      setResult({ ok: false, message: `Couldn't read ${file.name}: ${err instanceof Error ? err.message : String(err)}` });
+    }
+  };
+
+  return (
+    <div className="ride-picker">
+      <p className="muted small">
+        You're in a room: everyone rides the room's route. Leave the room to change it. Riding with video? Load your
+        own copy of the room's GPX to add its video timing.
+      </p>
+      <div className="button-row">
+        <button type="button" className="btn btn--secondary" disabled={locked} onClick={() => input.current?.click()}>
+          Load your copy of the GPX
+        </button>
+      </div>
+      {result && (
+        <p className={result.ok ? 'small' : 'device-card__error'} role="status">
+          {result.message}
+        </p>
+      )}
+      <input ref={input} type="file" accept=".gpx,application/gpx+xml" hidden onChange={(e) => void onFile(e)} />
+    </div>
+  );
+}
+
 function RoutePicker({ locked, hasRoute }: { locked: boolean; hasRoute: boolean }) {
   const input = useRef<HTMLInputElement>(null);
 
@@ -105,7 +151,10 @@ function RoutePicker({ locked, hasRoute }: { locked: boolean; hasRoute: boolean 
       return;
     }
     try {
-      loadRoute(parseGpx(await file.text(), file.name.replace(/\.gpx$/i, '')));
+      const loaded = parseGpx(await file.text(), file.name.replace(/\.gpx$/i, ''));
+      // Remembered unthinned, so a room joined later can put its video timing back on.
+      useVideo.getState().setLocal(loaded);
+      loadRoute(loaded);
     } catch (err) {
       setRouteError(`Couldn't read ${file.name}: ${err instanceof Error ? err.message : String(err)}`);
     }

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { type Member, type Peer, type RiderState, cleanName } from '@/room/peers';
+import type { RouteFingerprint } from '@/room/routeMatch';
 
 const NAME_KEY = 'trainerourdrive.name';
 
@@ -35,6 +36,8 @@ interface RoomState {
   members: Member[];
   /** The host has keep-together on (pulls the group closer). */
   together: boolean;
+  /** The room's route as the host has it (GPX, video), from the host's presence. */
+  hostRoute: RouteFingerprint | null;
   /** Other riders' latest states, by id. */
   peers: Record<string, Peer>;
   /** Local clock time the group ride starts, while a countdown runs. */
@@ -58,6 +61,7 @@ export const useRoom = create<RoomState>()((set) => ({
   isHost: false,
   members: [],
   together: false,
+  hostRoute: null,
   peers: {},
   countdownEndsAt: null,
   error: null,
@@ -71,6 +75,7 @@ export const useRoom = create<RoomState>()((set) => ({
     set((s) => ({
       members,
       together: members.find((m) => m.host)?.together === true,
+      hostRoute: members.find((m) => m.host)?.route ?? null,
       peers: Object.fromEntries(Object.entries(s.peers).filter(([id]) => members.some((m) => m.id === id))),
     })),
   reset: () =>
@@ -80,6 +85,7 @@ export const useRoom = create<RoomState>()((set) => ({
       isHost: false,
       members: [],
       together: false,
+      hostRoute: null,
       peers: {},
       countdownEndsAt: null,
       notice: null,

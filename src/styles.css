@@ -441,6 +441,19 @@ input[type='range'] {
   stroke: var(--muted);
 }
 
+/* Other riders' names and gaps above their pointers. */
+.profile__pointer-label {
+  position: absolute;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgb(15 17 21 / 0.7);
+  pointer-events: none;
+}
+
 /* Distance markers from the GPX ("1 km") along the bottom of the strip. */
 .profile__tick {
   stroke: var(--text);
@@ -873,6 +886,11 @@ body.ride-view-open {
 .finish-banner--floating.finish-banner--done {
   top: 50%;
   transform: translate(-50%, -50%);
+}
+
+.banner--sim {
+  background: color-mix(in srgb, var(--warn) 18%, var(--surface));
+  border-color: var(--warn);
 }
 
 /* Route video */

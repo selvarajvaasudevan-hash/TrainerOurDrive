@@ -78,7 +78,7 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
       <FinishBanner floating />
 
       <div className="ride-view__bottom glass">
-        <ElevationProfile route={route} distance={ride.distance} others={others} compact />
+        <ElevationProfile route={route} distance={ride.distance} others={others} mySpeed={ride.speed} compact />
         <Controls ride={ride} route={route} />
       </div>
     </div>

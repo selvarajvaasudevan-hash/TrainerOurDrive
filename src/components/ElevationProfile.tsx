@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { type Route, profileSamples } from '@/route/route';
 import { type RouteWithWaypoints, markers, stripDistanceSuffix } from '@/route/routeWaypoints';
+import { describeGap } from '@/room/peers';
+import { riderColor } from './riderColors';
 
 const W = 1000;
 const H = 200;
@@ -12,7 +14,9 @@ interface Props {
   /** Rider position along the route, m. */
   distance: number;
   /** Other riders in the room. */
-  others?: { id: string; distance: number; stale: boolean }[];
+  others?: { id: string; name?: string; distance: number; stale: boolean }[];
+  /** My speed, m/s, for the gap labels' seconds. */
+  mySpeed?: number;
   /** Short strip for the full-screen view. */
   compact?: boolean;
 }
@@ -22,7 +26,7 @@ interface Props {
  * the rider. The SVG stretches to the card width; labels are HTML so they
  * don't stretch with it.
  */
-export function ElevationProfile({ route, distance, others = [], compact = false }: Props) {
+export function ElevationProfile({ route, distance, others = [], mySpeed = 0, compact = false }: Props) {
   const { line, area, min, max } = useMemo(() => {
     const samples = profileSamples(route, 400);
     let lo = route.minElevation;
@@ -90,6 +94,8 @@ export function ElevationProfile({ route, distance, others = [], compact = false
                 y1="0"
                 y2={H}
                 className={o.stale ? 'profile__peer profile__peer--stale' : 'profile__peer'}
+                // One colour per rider, the same as in the street view.
+                style={{ stroke: riderColor(o.id, o.stale) }}
                 vectorEffect="non-scaling-stroke"
               />
             );
@@ -104,6 +110,26 @@ export function ElevationProfile({ route, distance, others = [], compact = false
           />
         </svg>
         <span className="profile__axis profile__axis--top">{Math.round(max)} m</span>
+        {/* Each rider's name and gap to me, in their colour, stacked in two rows so close riders don't overlap. */}
+        {[...others]
+          .sort((a, b) => a.distance - b.distance)
+          .map((o, i) => {
+            const x = Math.min(1, Math.max(0, o.distance / route.totalDistance));
+            return (
+              <span
+                key={o.id}
+                className="profile__pointer-label"
+                style={{
+                  left: `${x * 100}%`,
+                  top: `${2 + (i % 2) * 14}px`,
+                  color: riderColor(o.id, o.stale),
+                  transform: x < 0.08 ? 'none' : x > 0.92 ? 'translateX(-100%)' : 'translateX(-50%)',
+                }}
+              >
+                {o.name ?? 'Rider'} {describeGap(o.distance, distance, mySpeed)}
+              </span>
+            );
+          })}
         <span className="profile__axis profile__axis--bottom">{Math.round(min)} m</span>
         {ticks.map((t, i) =>
           // Right at the start the label would cover the elevation axis label: the tick says enough.

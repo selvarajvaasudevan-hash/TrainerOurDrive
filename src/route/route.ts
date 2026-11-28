@@ -34,6 +34,12 @@ export interface Route {
    * video times only when a loaded video's length matches (decided when the video is loaded).
    */
   elapsedTimes?: number[];
+  /**
+   * The local GPX this route's video timing came from (see store/video.ts routeVideoKey). Set on
+   * a room's shared route after a rider re-attaches their own GPX, so the video and sync offset
+   * they chose for that GPX follow them into the room.
+   */
+  videoKey?: string;
 }
 
 export interface RawPoint {

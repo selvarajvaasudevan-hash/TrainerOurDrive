@@ -176,6 +176,33 @@ so a reload or crash mid-ride doesn't lose it: reopen the page and download it.
 Only one ride is kept in the browser; starting a new one asks first if the last
 wasn't downloaded. Signed-in riders also keep every ride in their account (see below).
 
+## Ride with video (in progress)
+
+A **Video** view will play a real-road `.mp4` in step with your ride, with both
+files loaded from your own computer (nothing is uploaded). It is being built in
+milestones (see [docs/RLV_IMPLEMENTATION.md](docs/RLV_IMPLEMENTATION.md)); so far
+the app reads the video timing from the GPX. The video never drives the ride: it
+follows your simulated distance.
+
+What the GPX reader takes from a video-sync file (for example one from an
+"Incyclist-to-GPX Converter", tested with `tests/fixtures/DE_Arnbach.gpx`):
+
+- **`sync:videoTime`** on each `<trkpt>`: seconds into the video at that point.
+  Used only when every point has one and they never go backwards. Distances are
+  always the app's own, measured along the track, never the file's `sync:distance`.
+- **`<time>`** on each `<trkpt>`: kept as seconds from the first point, as a
+  fallback for a video recorded with the GPX (used only if the video's length
+  matches). A plain GPX without these fields rides exactly as before.
+- **Waypoints (`<wpt>`)**, by `<type>`:
+  - `Distance Marker` ("1 km", "Finish (11.72 km)"): a tick on the elevation
+    strip, not a sign. Names are kept as written.
+  - `Route Landmark` ("Weiler (8.38 km)"): a street-view sign reading "Weiler";
+    the trailing "(x km)" is dropped.
+  - No `<type>`, or any other type: a street-view sign with the name exactly as
+    written (as before types were read).
+- On a loop, a waypoint where start and finish meet is placed using its own
+  `sync:distance`, so "Finish" lands at the end rather than on the start.
+
 ## Calibrating a Tacx trainer
 
 The **Calibrate the trainer** card runs a spin-down over FE-C, as the Tacx app does:
@@ -280,12 +307,14 @@ src/
     trainer.ts        Trainer connection: picks one protocol, subscribes, controls
     heartRateMonitor.ts
     devices.ts        App singletons wired to the store
-  route/              GPX reader, route geometry (elevation, grade, position by distance), demo route
+  route/              GPX reader, route geometry (elevation, grade, position by distance), demo route,
+                      video index (route distance ↔ video time)
   ride/               Physics (power → speed), ride engine (no React), ride session (timers, trainer, store)
   record/             1 Hz ride recorder, .FIT encoder, last-ride storage in the browser
   room/               Group rooms: codes, route sharing, Supabase calls, Realtime channel, session
   account/            Optional sign-in (magic link), profile sync, saved rides
 supabase/migrations/  SQL to run once in the Supabase project
+tests/fixtures/       Test data (DE_Arnbach.gpx, a video-sync GPX; its video stays out of the repo)
   store/live.ts       Zustand store: readings, device status, control state, packet log
   store/rider.ts      Rider and bike weight, saved in the browser until accounts (M5)
   store/ride.ts       Loaded route, ride progress, trainer difficulty

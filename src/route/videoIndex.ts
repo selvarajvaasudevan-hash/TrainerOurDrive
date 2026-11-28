@@ -30,7 +30,7 @@ const SLOPE_HALF_WINDOW = 2;
 
 /**
  * Builds the index, or null when the times can't be used: a different count from the route's
- * points, fewer than 2, not finite, or ever going backwards.
+ * points, fewer than 2, not finite, ever going backwards, or never moving (a zero-length video).
  */
 export function buildVideoIndex(route: Route, times: readonly number[] | undefined): VideoIndex | null {
   const pts = route.points;
@@ -39,6 +39,7 @@ export function buildVideoIndex(route: Route, times: readonly number[] | undefin
     const t = times[i]!;
     if (!Number.isFinite(t) || (i > 0 && t < times[i - 1]!)) return null;
   }
+  if (times.at(-1)! <= times[0]!) return null;
 
   const distance = pts.map((p) => p.distance);
   const time = [...times];

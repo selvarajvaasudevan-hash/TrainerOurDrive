@@ -120,17 +120,44 @@ describe('parseGpx: per-point times for the video view', () => {
     expect(r.videoTimes).toBeUndefined();
   });
 
-  it('keeps each time on the point it belongs to when a duplicate point is dropped', () => {
+  it('keeps times aligned with the points that survive, a merged stop taking the time it ended', () => {
+    // The camera stood still at the second spot from 4 s to 30 s: the stop is skipped, not
+    // played over the next 111 m.
     const r = parseGpx(
       gpx(`<trk><trkseg>
         <trkpt lat="0" lon="0"><extensions><sync:videoTime>0</sync:videoTime></extensions></trkpt>
         <trkpt lat="0" lon="0.001"><extensions><sync:videoTime>4</sync:videoTime></extensions></trkpt>
-        <trkpt lat="0" lon="0.001"><extensions><sync:videoTime>4.1</sync:videoTime></extensions></trkpt>
-        <trkpt lat="0" lon="0.002"><extensions><sync:videoTime>9</sync:videoTime></extensions></trkpt>
+        <trkpt lat="0" lon="0.001"><extensions><sync:videoTime>30</sync:videoTime></extensions></trkpt>
+        <trkpt lat="0" lon="0.002"><extensions><sync:videoTime>35</sync:videoTime></extensions></trkpt>
       </trkseg></trk>`),
     );
     expect(r.points).toHaveLength(3);
-    expect(r.videoTimes).toEqual([0, 4, 9]);
+    expect(r.videoTimes).toEqual([0, 30, 35]);
+  });
+
+  it('counts elapsed time from the first fix, even when the ride opens with a stop', () => {
+    // Waiting 20 s at the start, then riding: the video (started at the first fix) is at 20 s
+    // when the rider leaves, and every later time keeps that offset.
+    const r = parseGpx(
+      gpx(`<trk><trkseg>
+        <trkpt lat="0" lon="0"><time>2026-01-01T08:00:00Z</time></trkpt>
+        <trkpt lat="0" lon="0"><time>2026-01-01T08:00:20Z</time></trkpt>
+        <trkpt lat="0" lon="0.001"><time>2026-01-01T08:00:30Z</time></trkpt>
+      </trkseg></trk>`),
+    );
+    expect(r.points).toHaveLength(2);
+    expect(r.elapsedTimes).toEqual([20, 30]);
+  });
+
+  it('does not let a merged point without times spoil the times of the point it joins', () => {
+    const r = parseGpx(
+      gpx(`<trk><trkseg>
+        <trkpt lat="0" lon="0"><extensions><sync:videoTime>0</sync:videoTime></extensions></trkpt>
+        <trkpt lat="0" lon="0"></trkpt>
+        <trkpt lat="0" lon="0.001"><extensions><sync:videoTime>5</sync:videoTime></extensions></trkpt>
+      </trkseg></trk>`),
+    );
+    expect(r.videoTimes).toEqual([0, 5]);
   });
 });
 

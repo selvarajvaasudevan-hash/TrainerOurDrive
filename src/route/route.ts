@@ -97,7 +97,12 @@ export function buildRoute(name: string, raw: RawPoint[]): Route {
     const prev = points.at(-1);
     if (prev) {
       const step = haversine(prev.lat, prev.lon, p.lat, p.lon);
-      if (step < MIN_STEP_M) continue;
+      if (step < MIN_STEP_M) {
+        // Standing still (a stop in recorded footage): the kept point takes the time the stop
+        // ended, so the video skips the stop instead of playing it over the next few metres.
+        kept[kept.length - 1] = laterTimes(kept[kept.length - 1]!, p);
+        continue;
+      }
       distance += step;
     }
     points.push({ lat: p.lat, lon: p.lon, ele: ele[i]!, distance });
@@ -128,8 +133,24 @@ export function buildRoute(name: string, raw: RawPoint[]): Route {
   const videoTimes = allFinite(kept.map((p) => p.videoTime));
   if (videoTimes) route.videoTimes = videoTimes;
   const clock = allFinite(kept.map((p) => p.time));
-  if (clock) route.elapsedTimes = clock.map((t) => (t - clock[0]!) / 1000);
+  if (clock) {
+    // Counted from the file's first fix, not the first kept point, which may carry the end of
+    // an opening stop: a recorded video starts at the first fix.
+    const first = raw[0]!.time;
+    const zero = typeof first === 'number' && Number.isFinite(first) ? first : clock[0]!;
+    route.elapsedTimes = clock.map((t) => (t - zero) / 1000);
+  }
   return route;
+}
+
+/** `kept` with the video time and clock time of `later` (a merged duplicate) where it has them. */
+function laterTimes(kept: RawPoint, later: RawPoint): RawPoint {
+  const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
+  return {
+    ...kept,
+    ...(finite(later.videoTime) ? { videoTime: later.videoTime } : {}),
+    ...(finite(later.time) ? { time: later.time } : {}),
+  };
 }
 
 /** The values when every one is a finite number, else null. */

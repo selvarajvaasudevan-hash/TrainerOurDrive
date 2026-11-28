@@ -117,5 +117,20 @@ describe('buildVideoIndex', () => {
     expect(buildVideoIndex(route, backwards)).toBeNull();
     const nan = route.points.map((_, i) => (i === 5 ? Number.NaN : i));
     expect(buildVideoIndex(route, nan)).toBeNull();
+    // Times that never move would be a zero-length video.
+    expect(buildVideoIndex(route, route.points.map(() => 12))).toBeNull();
+  });
+
+  it('works on the shortest route there is: two points', () => {
+    const route = buildRoute('short', [
+      { lat: 0, lon: 0, ele: 0, videoTime: 2 },
+      { lat: 0, lon: 0.0002, ele: 0, videoTime: 6 },
+    ]);
+    const index = buildVideoIndex(route, route.videoTimes)!;
+    const half = route.totalDistance / 2;
+    expect(videoTimeAt(index, half)).toBeCloseTo(4, 6);
+    expect(slopeAt(index, half)).toBeCloseTo(4 / route.totalDistance, 6);
+    expect(distanceAtVideoTime(index, 4)).toBeCloseTo(half, 6);
+    expect(distanceAtVideoTime(index, 0)).toBe(0); // before the video starts: the route start
   });
 });

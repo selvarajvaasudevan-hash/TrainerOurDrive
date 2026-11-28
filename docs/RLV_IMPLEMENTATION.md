@@ -62,7 +62,7 @@ Produced by an "Incyclist-to-GPX Converter". Namespace `sync` =
     trailing " (x.xx km)" stripped from the sign text.
   - A `wpt` with no `<type>` keeps today's behaviour (sign).
 
-## Milestone 1 – video data from the GPX (no UI)
+## Milestone 1 – video data from the GPX (no UI) ✓ done
 
 1. `gpx.ts` / `route.ts`: read `sync:videoTime` from each `trkpt` and carry it through `buildRoute`
    so the resulting route has `videoTimes?: number[]` aligned 1:1 with `route.points` (only when
@@ -71,8 +71,9 @@ Produced by an "Incyclist-to-GPX Converter". Namespace `sync` =
    `elapsedTimes` (s from the first point). They are used as video times **only** when a video is
    loaded whose duration matches the last elapsed time within 2 % (decided in milestone 2).
 3. `routeWaypoints.ts`: parse `<type>`; expose `kind: 'landmark' | 'marker'` on each waypoint
-   (`Distance Marker` → marker, anything else → landmark) and strip a trailing `(… km)` from landmark
-   names. Street-view signs use landmarks only; markers are for the elevation strip.
+   (`Distance Marker` → marker, anything else → landmark) and strip a trailing `(… km)` from
+   **`Route Landmark`** names only (see "As built" below). Street-view signs use landmarks only;
+   markers are for the elevation strip.
 4. New `src/route/videoIndex.ts`:
    - `buildVideoIndex(route, times): VideoIndex | null` – arrays of route distance and video time;
      smooth the slope (s of video per m) once with a short moving average; null if times are not
@@ -84,6 +85,30 @@ Produced by an "Incyclist-to-GPX Converter". Namespace `sync` =
 5. Tests against `tests/fixtures/DE_Arnbach.gpx`: 838 points parsed with video times; first 0, last
    1668; monotonic; round trip `distanceAtVideoTime(videoTimeAt(d)) ≈ d`; flat, climb and descent
    sections; 13 markers + 6 landmarks with clean names; a plain GPX (no sync) unchanged.
+
+### As built (differences from the plan above)
+
+- **Loop tie-break (approved).** Snapping a waypoint to the nearest route point is ambiguous where
+  the route passes the same spot twice: DE_Arnbach's "Finish (11.72 km)" sits exactly on "Start", so
+  it snapped to 0 m. When a `<wpt>` has `sync:distance`, it is used **only** to choose between
+  route points within 30 m of the closest one; the stored distance is still the app's own route
+  distance. Without that field, snapping is unchanged (first closest pass). Finish now lands at
+  11,697 m.
+- **Untyped waypoint names are kept exactly as written.** Only `<type>Route Landmark</type>` names
+  lose a trailing "(x km)". Untyped waypoints, and any other type, are landmarks (signs) with the
+  name unchanged, as before types were read. `Distance Marker` names are also kept.
+- **Merged points keep the end of a stop.** `buildRoute` drops points under 0.5 m from the last
+  kept one. When it does, the kept point takes the dropped point's video and clock time, so footage
+  where the camera stood still is skipped rather than played over the next few metres.
+  `elapsedTimes` count from the file's first fix, so an opening stop doesn't shift every later time.
+  (DE_Arnbach drops no points; all 838 survive.)
+- **`buildVideoIndex` also returns null for a zero-length video** (last time not after the first),
+  besides the planned cases. Times that never go backwards but repeat (the camera stopped) are
+  accepted and hold the frame.
+- **Smoothing.** The slope is total video time over total distance across ±2 segments (a
+  length-weighted moving average), interpolated between segment midpoints. DE_Arnbach:
+  0.060–0.327 s/m.
+- **Tests** load the fixture with Vite's `?raw` import, so no Node types are needed in `src`.
 
 ## Milestone 2 – solo video ride
 
@@ -115,6 +140,10 @@ Produced by an "Incyclist-to-GPX Converter". Namespace `sync` =
 
 1. Route fingerprint in the room: GPX name, point count, total distance (rounded), video size and
    duration when the host has a video.
+   **Video times are never sent through the room.** Today, creating or joining a room rebuilds the
+   route from thinned shared points (`room/routeShare.ts`), which loses `videoTimes`. Agreed plan:
+   each rider re-attaches video times from **their own local GPX**, after the fingerprint confirms
+   it is the same route, and rides that. A rider without it rides the shared route as today.
 2. Joiner without the same video: a non-blocking notice, and the view falls back to Street / 3D map /
    Flat. A different GPX cannot join (keep whatever the room does today for route mismatches).
 3. Rider pointers on the elevation strip (one colour per rider, me in `#f97316`), gap labels.

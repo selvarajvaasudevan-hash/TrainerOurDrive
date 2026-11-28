@@ -9,5 +9,11 @@ export const SOURCE_URL: string | null = import.meta.env.VITE_SOURCE_URL?.trim()
 export const SUPABASE_URL: string | null = import.meta.env.VITE_SUPABASE_URL?.trim() || null;
 export const SUPABASE_KEY: string | null = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || null;
 
+/**
+ * MapTiler key for the ride view's satellite map. Public by design (it goes to every browser);
+ * restrict it to this site's domains in MapTiler Cloud. Without it the satellite panel is hidden.
+ */
+export const MAPTILER_KEY: string | null = import.meta.env.VITE_MAPTILER_KEY?.trim() || null;
+
 /** Readings older than this are shown as "--". */
 export const STALE_AFTER_MS = 3000;

@@ -150,8 +150,12 @@ export function RouteMapSwitch(props: MapProps) {
       role="group"
       aria-label="Map view"
       className="button-row"
-      // In the full-screen view the buttons float under the Exit button.
-      style={props.full ? { position: 'absolute', top: 64, right: 16, zIndex: 30, display: 'flex', gap: 6 } : undefined}
+      // In the full-screen view the buttons float at the top centre, clear of the overlay's columns.
+      style={
+        props.full
+          ? { position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 1150, display: 'flex', gap: 6 }
+          : undefined
+      }
     >
       {MODES.filter((m) => m.id !== 'video' || hasVideo).map((m) => (
         <button
@@ -188,7 +192,11 @@ export function RouteMapSwitch(props: MapProps) {
         <p
           className="device-card__error"
           role="alert"
-          style={props.full ? { position: 'absolute', top: 110, right: 16, zIndex: 30, maxWidth: 360 } : undefined}
+          style={
+            props.full
+              ? { position: 'absolute', top: 60, left: '50%', transform: 'translateX(-50%)', zIndex: 1150, maxWidth: 360 }
+              : undefined
+          }
         >
           {addError}
         </p>

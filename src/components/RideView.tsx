@@ -10,8 +10,14 @@ import type { Route } from '@/route/route';
 import { type Reading, useLive } from '@/store/live';
 import { useRide } from '@/store/ride';
 import { useRoom } from '@/store/room';
+import { MAPTILER_KEY } from '@/config';
 import { ElevationProfile } from './ElevationProfile';
 import { FinishBanner } from './FinishBanner';
+import { DEBUG, FpsMeter } from './overlay/FpsMeter';
+import { GradientPanel } from './overlay/GradientPanel';
+import { OverlayPanel } from './overlay/OverlayPanel';
+import { useOverlay } from './overlay/overlayState';
+import { SatelliteMap } from './overlay/SatelliteMap';
 import { confirmStart, formatTime } from './RidePanel';
 import { RouteMapSwitch } from './RouteMapSwitch';
 
@@ -37,6 +43,8 @@ export function RideView() {
     // In browser full screen the browser handles Esc itself (see rideView.ts).
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeRideView();
+      // O: overlay on/off (e.g. to compare the frame rate with and without it).
+      if ((e.key === 'o' || e.key === 'O') && !e.ctrlKey && !e.metaKey && !e.altKey) useOverlay.getState().toggleHidden();
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -55,9 +63,26 @@ interface LayoutProps {
   others: ReturnType<typeof useOtherRiders>;
 }
 
+/**
+ * The ride screen, the same over every view (Video, Street, 3D map, Flat): ride numbers and the
+ * gradient ahead top left, a satellite map and the room's riders top right, the route profile
+ * along the bottom. Every panel folds away; the whole overlay switches off with O.
+ */
 export function RideViewLayout({ route, ride, others }: LayoutProps) {
+  const hidden = useOverlay((s) => s.hidden);
+  const profileCollapsed = useOverlay((s) => s.collapsed.profile === true);
+  const satelliteFailed = useOverlay((s) => s.satelliteFailed);
+  const toggleHidden = useOverlay((s) => s.toggleHidden);
+  const inRoom = useRoom((s) => s.status === 'joined');
+  const showSatellite = MAPTILER_KEY !== null && !satelliteFailed;
+  const showProfile = !hidden && !profileCollapsed;
+
+  const className = ['ride-view', hidden ? 'rv--overlay-off' : '', showProfile ? '' : 'rv--profile-collapsed']
+    .filter(Boolean)
+    .join(' ');
+
   return (
-    <div className="ride-view" role="dialog" aria-modal="true" aria-label="Ride view">
+    <div className={className} role="dialog" aria-modal="true" aria-label="Ride view">
       <RouteMapSwitch
         route={route}
         distance={ride.distance}
@@ -67,18 +92,69 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
         followZoom={FOLLOW_ZOOM}
       />
 
-      <StatsBar route={route} ride={ride} />
+      {!hidden && (
+        <div className="rv-left">
+          <OverlayPanel id="stats" title="Ride">
+            <StatsPanel route={route} ride={ride} />
+          </OverlayPanel>
+          <OverlayPanel id="gradient" title="Gradient">
+            <GradientPanel route={route} distance={ride.distance} grade={ride.routeGrade} trainerGrade={ride.trainerGrade} />
+          </OverlayPanel>
+        </div>
+      )}
 
-      <button type="button" className="btn btn--secondary ride-view__exit" onClick={closeRideView}>
-        ✕ Exit <span className="muted">(Esc)</span>
-      </button>
+      <div className="rv-actions">
+        <button
+          type="button"
+          className="btn btn--secondary"
+          aria-pressed={!hidden}
+          onClick={toggleHidden}
+          title="Show or hide the overlay (O)"
+        >
+          Overlay {hidden ? 'off' : 'on'}
+        </button>
+        <button type="button" className="btn btn--secondary" onClick={closeRideView}>
+          ✕ Exit <span className="muted">(Esc)</span>
+        </button>
+      </div>
 
-      <RidersPanel ride={ride} />
+      {!hidden && (showSatellite || inRoom) && (
+        <div className="rv-right">
+          {showSatellite && (
+            <OverlayPanel id="map" title="Satellite">
+              <SatelliteMap route={route} distance={ride.distance} others={others} />
+            </OverlayPanel>
+          )}
+          {inRoom && (
+            // On narrow screens this folds away: the profile's rider pointers carry the same names and gaps.
+            <OverlayPanel id="riders" title="Riders" className="rv-riders">
+              <RidersList ride={ride} />
+            </OverlayPanel>
+          )}
+        </div>
+      )}
+
       <Countdown />
       <FinishBanner floating />
+      {DEBUG && <FpsMeter overlayOn={!hidden} />}
 
       <div className="ride-view__bottom glass">
-        <ElevationProfile route={route} distance={ride.distance} others={others} mySpeed={ride.speed} compact />
+        {!hidden && (
+          <div className="rv-profile">
+            <button
+              type="button"
+              className="rv-panel__head rv-profile__head"
+              aria-expanded={!profileCollapsed}
+              onClick={() => useOverlay.getState().toggle('profile')}
+            >
+              <span>Route profile</span>
+              <span aria-hidden="true">{profileCollapsed ? '▸' : '▾'}</span>
+            </button>
+            {!profileCollapsed && (
+              <ElevationProfile route={route} distance={ride.distance} others={others} mySpeed={ride.speed} compact />
+            )}
+          </div>
+        )}
         <Controls ride={ride} route={route} />
       </div>
     </div>
@@ -88,15 +164,17 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
 function Stat({ label, value, unit, big = false }: { label: string; value: string; unit: string; big?: boolean }) {
   return (
     <div className={big ? 'rv-stat rv-stat--big' : 'rv-stat'}>
-      <span className="rv-stat__value">{value}</span>
-      <span className="rv-stat__label">
-        {unit} · {label}
+      <span className="rv-stat__value">
+        {value}
+        {unit && <small> {unit}</small>}
       </span>
+      <span className="rv-stat__label">{label}</span>
     </div>
   );
 }
 
-function StatsBar({ route, ride }: { route: Route; ride: RideSnapshot }) {
+/** The ride's numbers, grouped: power on top, then speed, cadence, heart rate, time and distance. */
+function StatsPanel({ route, ride }: { route: Route; ride: RideSnapshot }) {
   const now = useNow(500);
   const power = useLive((s) => s.power);
   const power3s = useLive((s) => s.power3s);
@@ -106,23 +184,19 @@ function StatsBar({ route, ride }: { route: Route; ride: RideSnapshot }) {
   const p3 = fresh(power3s, now);
 
   return (
-    <div className="ride-view__stats" aria-live="off">
-      <Stat label={p3 === null ? 'power' : `3s ${p3}`} value={show(fresh(power, now))} unit="W" big />
-      <Stat label="cadence" value={show(fresh(cadence, now))} unit="rpm" />
+    <div className="rv-stats" aria-live="off">
+      <Stat label={p3 === null ? 'power' : `power · 3s ${p3} W`} value={show(fresh(power, now))} unit="W" big />
       <Stat label="speed" value={(ride.speed * 3.6).toFixed(1)} unit="km/h" />
-      <Stat label={`trainer ${ride.trainerGrade.toFixed(1)} %`} value={ride.routeGrade.toFixed(1)} unit="%" />
+      <Stat label="cadence" value={show(fresh(cadence, now))} unit="rpm" />
       <Stat label="heart rate" value={show(fresh(heartRate, now))} unit="bpm" />
       <Stat label="time" value={formatTime(ride.movingMs)} unit="" />
-      <Stat
-        label={`of ${(route.totalDistance / 1000).toFixed(1)}`}
-        value={(ride.distance / 1000).toFixed(2)}
-        unit="km"
-      />
+      <Stat label={`of ${(route.totalDistance / 1000).toFixed(1)} km`} value={(ride.distance / 1000).toFixed(2)} unit="km" />
     </div>
   );
 }
 
-function RidersPanel({ ride }: { ride: RideSnapshot }) {
+/** Everyone in the room, leader first, with the gap to me. */
+function RidersList({ ride }: { ride: RideSnapshot }) {
   const joined = useRoom((s) => s.status === 'joined');
   const together = useRoom((s) => s.together);
   const members = useRoom((s) => s.members);
@@ -151,8 +225,7 @@ function RidersPanel({ ride }: { ride: RideSnapshot }) {
   ].sort((a, b) => b.distance - a.distance);
 
   return (
-    <aside className="ride-view__riders glass" aria-label="Riders">
-      <h3>Riders</h3>
+    <div className="rv-riders__list" aria-label="Riders">
       {together && (
         <p className="rv-together small">
           Keep together on
@@ -171,7 +244,7 @@ function RidersPanel({ ride }: { ride: RideSnapshot }) {
           </li>
         ))}
       </ol>
-    </aside>
+    </div>
   );
 }
 

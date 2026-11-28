@@ -471,8 +471,26 @@ input[type='range'] {
   pointer-events: none;
 }
 
+/* Landmark names from the GPX, above the km labels. */
+.profile__place {
+  position: absolute;
+  bottom: 14px;
+  font-size: 0.66rem;
+  line-height: 1;
+  color: var(--text);
+  opacity: 0.8;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.profile__place::before {
+  content: '⚑ ';
+  color: var(--accent);
+}
+
 @media (max-width: 700px) {
-  .profile__tick-label {
+  .profile__tick-label,
+  .profile__place {
     display: none;
   }
 }
@@ -536,85 +554,6 @@ body.ride-view-open {
   backdrop-filter: blur(6px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-}
-
-.ride-view__stats {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 150px;
-  z-index: 1100;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  pointer-events: none;
-}
-
-.rv-stat {
-  display: grid;
-  min-width: 92px;
-  padding: 6px 12px;
-  background: color-mix(in srgb, var(--surface) 86%, transparent);
-  backdrop-filter: blur(6px);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  font-variant-numeric: tabular-nums;
-}
-
-.rv-stat__value {
-  font-size: 1.7rem;
-  font-weight: 700;
-  line-height: 1.1;
-}
-
-.rv-stat__label {
-  font-size: 0.72rem;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.rv-stat--big {
-  border-color: var(--accent);
-}
-
-.rv-stat--big .rv-stat__value {
-  font-size: 2.6rem;
-  color: var(--accent);
-}
-
-.ride-view__exit {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 1100;
-}
-
-.ride-view__riders {
-  position: absolute;
-  top: 120px;
-  right: 12px;
-  z-index: 1100;
-  width: min(280px, calc(100% - 24px));
-  max-height: calc(100% - var(--rv-bottom) - 150px);
-  overflow-y: auto;
-  padding: 10px 12px;
-}
-
-.ride-view__riders h3 {
-  margin: 0 0 6px;
-  font-size: 0.8rem;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.ride-view__riders ol {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 4px;
 }
 
 .rv-rider {
@@ -701,37 +640,6 @@ body.ride-view-open {
 @media (max-width: 700px) {
   .ride-view {
     --rv-bottom: 170px;
-  }
-
-  .ride-view__stats {
-    right: 12px;
-    top: 56px;
-  }
-
-  .rv-stat {
-    min-width: 0;
-    flex: 1 1 28%;
-    padding: 4px 8px;
-  }
-
-  .rv-stat__value {
-    font-size: 1.25rem;
-  }
-
-  .rv-stat--big {
-    flex-basis: 100%;
-  }
-
-  .rv-stat--big .rv-stat__value {
-    font-size: 2rem;
-  }
-
-  .ride-view__riders {
-    top: auto;
-    bottom: calc(var(--rv-bottom) + 20px);
-    left: 12px;
-    width: auto;
-    max-height: 22vh;
   }
 
   .ride-view__meta {
@@ -893,6 +801,255 @@ body.ride-view-open {
   border-color: var(--warn);
 }
 
+/* Ride screen overlay (all views). Panels are solid, never blurred: a blurred backdrop is
+   recomputed every frame over a moving video or 3D scene, which integrated graphics feel. */
+.ride-view .glass {
+  backdrop-filter: none;
+}
+
+.ride-view .glass {
+  background: rgb(24 27 34 / 0.88);
+}
+
+.rv-left,
+.rv-right {
+  position: absolute;
+  z-index: 1100;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  max-height: calc(100% - var(--rv-bottom) - 90px);
+  overflow-y: auto;
+}
+
+.rv-left {
+  top: 12px;
+  left: 12px;
+  width: min(300px, 42vw);
+}
+
+.rv-right {
+  top: 60px;
+  right: 12px;
+  width: min(280px, 40vw);
+}
+
+.rv-actions {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1150;
+  display: flex;
+  gap: 6px;
+}
+
+.rv-panel {
+  background: rgb(24 27 34 / 0.88);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  overflow: hidden;
+}
+
+.rv-panel__head {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.rv-panel__head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rv-panel__body {
+  padding: 0 10px 8px;
+}
+
+.rv-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-stats .rv-stat {
+  display: grid;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.rv-stats .rv-stat__value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.rv-stats .rv-stat__value small {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.rv-stats .rv-stat__label {
+  font-size: 0.66rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rv-stats .rv-stat--big {
+  grid-column: 1 / -1;
+}
+
+.rv-stats .rv-stat--big .rv-stat__value {
+  font-size: 2.4rem;
+  color: var(--accent);
+}
+
+.rv-gradient {
+  display: grid;
+  gap: 4px;
+}
+
+.rv-gradient__now {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.rv-gradient__grade {
+  font-size: 1.8rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.rv-gradient__grade small {
+  font-size: 0.9rem;
+}
+
+.rv-gradient__meta {
+  font-size: 0.7rem;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+.rv-gradient__plot {
+  display: block;
+  width: 100%;
+  height: 56px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.25);
+}
+
+.rv-satellite {
+  position: relative;
+}
+
+.rv-satellite__map {
+  height: 170px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #1b2230;
+}
+
+.rv-satellite__logo {
+  position: absolute;
+  left: 6px;
+  bottom: 22px;
+  z-index: 500;
+  line-height: 0;
+}
+
+.rv-satellite__logo img {
+  height: 18px;
+  width: auto;
+}
+
+.rv-satellite__credit {
+  margin: 3px 0 0;
+  font-size: 0.62rem;
+  color: var(--muted);
+}
+
+.rv-satellite__credit a {
+  color: inherit;
+}
+
+.rv-riders__list ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.rv-profile {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 0;
+}
+
+.rv-profile__head {
+  padding: 0 2px 2px;
+}
+
+/* Profile folded or overlay off: the bottom strip shrinks to the ride controls. */
+.ride-view.rv--profile-collapsed {
+  --rv-bottom: 78px;
+}
+
+.ride-view.rv--overlay-off {
+  --rv-bottom: 56px;
+}
+
+.rv-fps {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1150;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.75);
+  color: #9cff9c;
+  font: 12px/1.3 var(--mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (max-width: 700px) {
+  /* Narrow: the riders fold into the profile's pointers, which carry the same names and gaps. */
+  .rv-riders {
+    display: none;
+  }
+
+  .rv-left {
+    width: min(240px, 60vw);
+  }
+
+  .rv-right {
+    width: min(200px, 40vw);
+  }
+
+  .rv-stats .rv-stat--big .rv-stat__value {
+    font-size: 1.8rem;
+  }
+}
+
 /* Route video */
 .route-video {
   position: relative;
@@ -1004,14 +1161,6 @@ body.ride-view-open {
   top: auto;
   right: 12px;
   bottom: calc(var(--rv-bottom, 150px) + 24px);
-}
-
-/* Over a playing video, a blurred backdrop is re-blurred every frame, which is heavy on
-   integrated graphics. Panels over the video get a solid background instead. */
-.ride-view:has(.route-video) .glass,
-.ride-view:has(.route-video) .rv-stat {
-  backdrop-filter: none;
-  background: rgb(24 27 34 / 0.9);
 }
 
 /* Account */

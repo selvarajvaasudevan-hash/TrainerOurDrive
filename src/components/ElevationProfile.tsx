@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { type Route, profileSamples } from '@/route/route';
-import { type RouteWithWaypoints, markers, stripDistanceSuffix } from '@/route/routeWaypoints';
+import { type RouteWithWaypoints, landmarks, markers, stripDistanceSuffix } from '@/route/routeWaypoints';
 import { describeGap } from '@/room/peers';
 import { riderColor } from './riderColors';
 
@@ -54,6 +54,16 @@ export function ElevationProfile({ route, distance, others = [], mySpeed = 0, co
       markers((route as RouteWithWaypoints).waypoints).map((m) => ({
         x: Math.min(1, Math.max(0, m.distance / route.totalDistance)),
         label: stripDistanceSuffix(m.name) || m.name,
+      })),
+    [route],
+  );
+
+  // Place names from the GPX ("Weiler") just above the km labels.
+  const places = useMemo(
+    () =>
+      landmarks((route as RouteWithWaypoints).waypoints).map((w) => ({
+        x: Math.min(1, Math.max(0, w.distance / route.totalDistance)),
+        name: w.name,
       })),
     [route],
   );
@@ -131,6 +141,15 @@ export function ElevationProfile({ route, distance, others = [], mySpeed = 0, co
             );
           })}
         <span className="profile__axis profile__axis--bottom">{Math.round(min)} m</span>
+        {places.map((p, i) => (
+          <span
+            key={`p${i}`}
+            className="profile__place"
+            style={{ left: `${p.x * 100}%`, transform: p.x < 0.05 ? 'none' : p.x > 0.95 ? 'translateX(-100%)' : 'translateX(-50%)' }}
+          >
+            {p.name}
+          </span>
+        ))}
         {ticks.map((t, i) =>
           // Right at the start the label would cover the elevation axis label: the tick says enough.
           t.x < 0.04 ? null : (

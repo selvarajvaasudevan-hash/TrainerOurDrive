@@ -139,7 +139,7 @@ describe('overlay panels', () => {
     expect(html).toContain('rv-gradient');
     expect(html).toContain('profile--compact');
     expect(html).toMatch(/aria-expanded="true"/);
-    expect(html).toContain('Overlay <!-- -->on');
+    expect(html).toContain('>Hide overlay<');
   });
 
   it('drops a collapsed panel’s content but keeps its title', async () => {
@@ -157,7 +157,7 @@ describe('overlay panels', () => {
     expect(html).not.toContain('profile--compact');
     expect(html).toContain('Exit');
     expect(html).toContain('Start ride');
-    expect(html).toContain('Overlay <!-- -->off');
+    expect(html).toContain('>Show overlay<');
   });
 
   // The key is set per test: these must pass whatever the build machine's environment holds.

@@ -104,14 +104,8 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
       )}
 
       <div className="rv-actions">
-        <button
-          type="button"
-          className="btn btn--secondary"
-          aria-pressed={!hidden}
-          onClick={toggleHidden}
-          title="Show or hide the overlay (O)"
-        >
-          Overlay {hidden ? 'off' : 'on'}
+        <button type="button" className="btn btn--secondary" onClick={toggleHidden} title="Show or hide the overlay (O)">
+          {hidden ? 'Show overlay' : 'Hide overlay'}
         </button>
         <button type="button" className="btn btn--secondary" onClick={closeRideView}>
           ✕ Exit <span className="muted">(Esc)</span>

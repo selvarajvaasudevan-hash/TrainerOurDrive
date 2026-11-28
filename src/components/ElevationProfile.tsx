@@ -1,13 +1,47 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { type Route, profileSamples } from '@/route/route';
 import { type RouteWithWaypoints, landmarks, markers, stripDistanceSuffix } from '@/route/routeWaypoints';
 import { describeGap } from '@/room/peers';
+import { type LabelIn, layoutLabels, textWidth } from './labelLayout';
 import { riderColor } from './riderColors';
 
 const W = 1000;
 const H = 200;
 /** Vertical room above and below the line, as a share of the height. */
 const PAD = 0.1;
+
+/** Fonts of the HTML labels, as in styles.css (rem → 16 px), for measuring them. */
+const FONT = {
+  axis: '12px system-ui',
+  tick: '10.4px system-ui',
+  place: '10.6px system-ui',
+  pointer: '600 10.9px system-ui',
+};
+/** The axis labels sit 8 px in from the left; keep this much clear after them. */
+const AXIS_LEFT = 8;
+const AXIS_PAD = 6;
+/** Extra width the CSS adds: the place flag ("⚑ ") and the pointer labels' padding. */
+const PLACE_EXTRA = 14;
+const POINTER_EXTRA = 8;
+/** Width used before the strip has been measured (and in server rendering). */
+const DEFAULT_WIDTH = 1000;
+
+/** The strip's width in px, kept up to date as it resizes. */
+function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(DEFAULT_WIDTH);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry?.contentRect.width ?? 0);
+      if (w > 0) setWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width];
+}
 
 interface Props {
   route: Route;
@@ -71,9 +105,56 @@ export function ElevationProfile({ route, distance, others = [], mySpeed = 0, co
   const done = Math.min(1, Math.max(0, distance / route.totalDistance));
   const clipId = 'profile-done';
 
+  // ---- labels: kept clear of the axis labels, of each other and of both edges ----
+  const [plotRef, px] = useWidth();
+  const topAxis = `${Math.round(max)} m`;
+  const bottomAxis = `${Math.round(min)} m`;
+  const topAxisEnd = AXIS_LEFT + textWidth(topAxis, FONT.axis) + AXIS_PAD;
+  const bottomAxisEnd = AXIS_LEFT + textWidth(bottomAxis, FONT.axis) + AXIS_PAD;
+
+  // km labels: one row along the bottom, clear of the bottom axis label.
+  const tickLabels = useMemo(() => {
+    const items: LabelIn[] = ticks.map((t, i) => ({ key: `t${i}`, x: t.x * px, width: textWidth(t.label, FONT.tick) }));
+    const at = new Map(layoutLabels(items, { width: px, rows: 1, reserved: () => [[0, bottomAxisEnd]] }).map((p) => [p.key, p]));
+    return ticks.flatMap((t, i) => {
+      const p = at.get(`t${i}`);
+      return p ? [{ key: `t${i}`, left: p.left, label: t.label }] : [];
+    });
+  }, [ticks, px, bottomAxisEnd]);
+
+  // Place names: two rows above the km labels; the lower one is level with the bottom axis label.
+  const placeLabels = useMemo(() => {
+    const items: LabelIn[] = places.map((p, i) => ({ key: `p${i}`, x: p.x * px, width: textWidth(p.name, FONT.place) + PLACE_EXTRA }));
+    const at = new Map(
+      layoutLabels(items, { width: px, rows: 2, reserved: (row) => (row === 0 ? [[0, bottomAxisEnd]] : []) }).map((p) => [p.key, p]),
+    );
+    return places.flatMap((p, i) => {
+      const l = at.get(`p${i}`);
+      return l ? [{ key: `p${i}`, left: l.left, row: l.row, name: p.name }] : [];
+    });
+  }, [places, px, bottomAxisEnd]);
+
+  // Riders' names and gaps: two rows along the top, clear of the top axis label.
+  const pointerLabels = useMemo(() => {
+    const texts = others.map((o) => ({ o, text: `${o.name ?? 'Rider'} ${describeGap(o.distance, distance, mySpeed)}` }));
+    const items: LabelIn[] = texts.map(({ o, text }) => ({
+      key: o.id,
+      x: Math.min(1, Math.max(0, o.distance / route.totalDistance)) * px,
+      width: textWidth(text, FONT.pointer) + POINTER_EXTRA,
+    }));
+    // A rider's name matters more than a sign: allow a wider slide before leaving it out.
+    const at = new Map(
+      layoutLabels(items, { width: px, rows: 2, maxShift: 80, reserved: () => [[0, topAxisEnd]] }).map((p) => [p.key, p]),
+    );
+    return texts.flatMap(({ o, text }) => {
+      const l = at.get(o.id);
+      return l ? [{ key: o.id, left: l.left, row: l.row, text, color: riderColor(o.id, o.stale) }] : [];
+    });
+  }, [others, distance, mySpeed, route.totalDistance, px, topAxisEnd]);
+
   return (
     <figure className={compact ? 'profile profile--compact' : 'profile'} aria-label={`Elevation profile, ${(done * 100).toFixed(0)} % ridden`}>
-      <div className="profile__plot">
+      <div className="profile__plot" ref={plotRef}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="presentation">
           <defs>
             <clipPath id={clipId}>
@@ -119,50 +200,24 @@ export function ElevationProfile({ route, distance, others = [], mySpeed = 0, co
             vectorEffect="non-scaling-stroke"
           />
         </svg>
-        <span className="profile__axis profile__axis--top">{Math.round(max)} m</span>
-        {/* Each rider's name and gap to me, in their colour, stacked in two rows so close riders don't overlap. */}
-        {[...others]
-          .sort((a, b) => a.distance - b.distance)
-          .map((o, i) => {
-            const x = Math.min(1, Math.max(0, o.distance / route.totalDistance));
-            return (
-              <span
-                key={o.id}
-                className="profile__pointer-label"
-                style={{
-                  left: `${x * 100}%`,
-                  top: `${2 + (i % 2) * 14}px`,
-                  color: riderColor(o.id, o.stale),
-                  transform: x < 0.08 ? 'none' : x > 0.92 ? 'translateX(-100%)' : 'translateX(-50%)',
-                }}
-              >
-                {o.name ?? 'Rider'} {describeGap(o.distance, distance, mySpeed)}
-              </span>
-            );
-          })}
-        <span className="profile__axis profile__axis--bottom">{Math.round(min)} m</span>
-        {places.map((p, i) => (
-          <span
-            key={`p${i}`}
-            className="profile__place"
-            style={{ left: `${p.x * 100}%`, transform: p.x < 0.05 ? 'none' : p.x > 0.95 ? 'translateX(-100%)' : 'translateX(-50%)' }}
-          >
-            {p.name}
+        <span className="profile__axis profile__axis--top">{topAxis}</span>
+        {/* Each rider's name and gap to me, in their colour. */}
+        {pointerLabels.map((l) => (
+          <span key={l.key} className="profile__pointer-label" style={{ left: l.left, top: 2 + l.row * 14, color: l.color }}>
+            {l.text}
           </span>
         ))}
-        {ticks.map((t, i) =>
-          // Right at the start the label would cover the elevation axis label: the tick says enough.
-          t.x < 0.04 ? null : (
-            <span
-              key={i}
-              className="profile__tick-label"
-              // The last label sits inside the strip rather than half off it.
-              style={{ left: `${t.x * 100}%`, transform: t.x > 0.97 ? 'translateX(-100%)' : 'translateX(-50%)' }}
-            >
-              {t.label}
-            </span>
-          ),
-        )}
+        <span className="profile__axis profile__axis--bottom">{bottomAxis}</span>
+        {placeLabels.map((l) => (
+          <span key={l.key} className="profile__place" style={{ left: l.left, bottom: 14 + l.row * 12 }}>
+            {l.name}
+          </span>
+        ))}
+        {tickLabels.map((l) => (
+          <span key={l.key} className="profile__tick-label" style={{ left: l.left }}>
+            {l.label}
+          </span>
+        ))}
       </div>
       <figcaption className="profile__scale">
         <span>0 km</span>

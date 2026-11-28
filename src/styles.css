@@ -1114,6 +1114,21 @@ body.ride-view-open {
   font-size: 0.8rem;
 }
 
+.route-video__sync-toggle {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+
+.route-video--full .route-video__sync-toggle {
+  bottom: calc(var(--rv-bottom, 150px) + 24px);
+  left: 12px;
+}
+
 .route-video__label {
   font-size: 0.75rem;
   text-transform: uppercase;

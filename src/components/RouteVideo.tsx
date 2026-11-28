@@ -58,6 +58,11 @@ export function RouteVideo({ route, distance, riding, full = false, onFail }: Ro
   const [status, setStatus] = useState<Status>('empty');
   const [message, setMessage] = useState<string | null>(null);
   const [offset, setOffset] = useState(() => loadOffset(key));
+  // While riding the sync bar folds to a small button, so it doesn't sit over the road.
+  const [syncOpen, setSyncOpen] = useState(false);
+  useEffect(() => {
+    if (riding) setSyncOpen(false);
+  }, [riding]);
 
   // The chosen file as a blob URL, released when it changes or the view closes.
   useEffect(() => {
@@ -282,7 +287,18 @@ export function RouteVideo({ route, distance, riding, full = false, onFail }: Ro
         </div>
       )}
 
-      {status === 'ready' && (
+      {status === 'ready' && riding && !syncOpen && (
+        <button
+          type="button"
+          className="btn btn--secondary route-video__sync-toggle"
+          onClick={() => setSyncOpen(true)}
+          title="Line the video up with the ride"
+        >
+          Sync {signed(offset)} s
+        </button>
+      )}
+
+      {status === 'ready' && (!riding || syncOpen) && (
         <div className="route-video__controls" role="group" aria-label="Video sync">
           <span className="route-video__label">Sync</span>
           <button type="button" className="btn btn--secondary" onClick={() => nudge(-0.5)} aria-label="Video 0.5 s earlier">
@@ -305,9 +321,15 @@ export function RouteVideo({ route, distance, riding, full = false, onFail }: Ro
           <button type="button" className="btn btn--secondary" onClick={() => nudge(0.5)} aria-label="Video 0.5 s later">
             +0.5
           </button>
-          <button type="button" className="btn btn--secondary" onClick={() => picker.current?.click()}>
-            Change video
-          </button>
+          {riding ? (
+            <button type="button" className="btn btn--secondary" onClick={() => setSyncOpen(false)}>
+              Done
+            </button>
+          ) : (
+            <button type="button" className="btn btn--secondary" onClick={() => picker.current?.click()}>
+              Change video
+            </button>
+          )}
         </div>
       )}
 

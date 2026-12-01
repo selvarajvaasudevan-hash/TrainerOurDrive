@@ -13,6 +13,7 @@ import { SupportBanner } from '@/components/SupportBanner';
 import { TrainerCard } from '@/components/TrainerCard';
 import { initAutoRide } from '@/ride/autoRide';
 import { initSimRider, simWatts } from '@/dev/simRider';
+import { devStartMetres } from '@/dev/devStart';
 
 export function App() {
   // Start and pause rides by pedalling.
@@ -20,6 +21,7 @@ export function App() {
   // Testing aid: ?sim=<watts> rides at constant power with no trainer.
   useEffect(() => initSimRider(), []);
   const sim = simWatts();
+  const devStart = devStartMetres();
 
   return (
     <div className="app">
@@ -28,10 +30,23 @@ export function App() {
         <p className="muted">Milestone 5: accounts and saved rides, on top of group rooms</p>
       </header>
 
-      {sim !== null && (
+      {(sim !== null || devStart !== null) && (
         <div className="banner banner--sim" role="status">
-          Simulated rider: riding at {sim} W with no trainer (<code>?sim={sim}</code>). For testing only; resistance
-          commands go nowhere. Start with <strong>Start ride</strong> or the host's countdown.
+          <strong>For testing only.</strong>
+          {sim !== null && (
+            <>
+              {' '}
+              Simulated rider: riding at {sim} W with no trainer (<code>?sim={sim}</code>); resistance commands go
+              nowhere. Start with <strong>Start ride</strong> or the host's countdown.
+            </>
+          )}
+          {devStart !== null && (
+            <>
+              {' '}
+              Rides start at {(devStart / 1000).toFixed(2)} km along the route (<code>?start={devStart}</code>). These
+              test rides aren't recorded, saved or uploaded.
+            </>
+          )}
         </div>
       )}
 

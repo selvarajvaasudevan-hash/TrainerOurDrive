@@ -72,6 +72,19 @@ export class RideEngine {
     return { ...this.state };
   }
 
+  /**
+   * Puts a ride that hasn't started at `distance` along the route (clamped to it), with the
+   * grade and the trainer's grade worked out for that spot. For the dev `?start=` parameter.
+   * Ignored once the ride is under way.
+   */
+  placeAt(distance: number): void {
+    if (this.state.status !== 'ready') return;
+    const d = Math.min(this.route.totalDistance, Math.max(0, distance));
+    this.state.distance = d;
+    this.state.routeGrade = round1(gradeAt(this.route, d));
+    this.state.trainerGrade = this.trainerGradeAt(d, 0);
+  }
+
   start(now: number): void {
     if (this.state.status !== 'ready' && this.state.status !== 'paused') return;
     this.state.status = 'riding';

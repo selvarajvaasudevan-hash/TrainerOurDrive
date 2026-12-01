@@ -10,6 +10,7 @@ import { groupAssist } from '@/room/keepTogether';
 import { createClimbAlert, unlockVoiceOnFirstInteraction } from '@/route/climbAlert';
 import { type Route, pointAt } from '@/route/route';
 import { useRoom } from '@/store/room';
+import { devStartMetres } from '@/dev/devStart';
 import { physicsParams } from './physics';
 import { RideEngine, type RideSnapshot } from './rideEngine';
 import { closeRideView, openRideView } from './rideView';
@@ -34,6 +35,11 @@ let wakeLock: WakeLockSentinel | null = null;
 
 /** Records the ride in progress; null when not riding. */
 let recorder: RideRecorder | null = null;
+/**
+ * Where a `?start=` test ride began, m; null for a normal ride. Test rides aren't recorded,
+ * saved or uploaded, and their finish summary counts only what was ridden.
+ */
+let testStartM: number | null = null;
 /** The latest ride, in progress or done, kept for download. */
 let lastRecording: Recording | null = loadRecording();
 let samplesSinceSave = 0;
@@ -214,6 +220,8 @@ export function unloadRoute(): void {
  * downloaded (only one ride is kept in the browser).
  */
 export function wouldReplaceUnsavedRide(): boolean {
+  // A ?start= test ride isn't recorded, so it replaces nothing.
+  if (devStartMetres() !== null) return false;
   const status = engine?.snapshot.status;
   const startsNew = status === 'ready' || status === 'finished';
   // A ride saved to the account is safe even if it was never downloaded.
@@ -231,10 +239,23 @@ export function startRide(opts: { auto?: boolean } = {}): void {
   clearFinish();
   ride().setAutoPaused(false);
   if (status === 'finished') engine = newEngine(engine.route);
-  if (status === 'paused' && recorder) {
+  const resuming = status === 'paused';
+  if (!resuming) {
+    // Dev aid: ?start=<metres> begins a test ride part-way along the route.
+    const devStart = devStartMetres();
+    testStartM = null;
+    if (devStart !== null) {
+      engine.placeAt(devStart);
+      testStartM = engine.snapshot.distance;
+    }
+  }
+  if (resuming && recorder) {
     recorder.resume(now);
+  } else if (resuming) {
+    // A paused test ride has no recorder: nothing to resume.
   } else {
-    recorder = new RideRecorder(engine.route.name, now);
+    // A test ride is not recorded: the last real ride stays as it was.
+    recorder = testStartM === null ? new RideRecorder(engine.route.name, now) : null;
     samplesSinceSave = 0;
     // A new ride gets a fresh alert; resuming after a pause keeps the old one.
     climbAlert = createClimbAlert(engine.route, { gradeScale: () => ride().difficulty });
@@ -314,12 +335,14 @@ function completeRide(): void {
   endRecording();
   if (!engine || !snap) return;
   const hours = snap.movingMs / 3_600_000;
+  // A ?start= test ride counts only what was ridden, not the jump to its start.
+  const ridden = snap.distance - (testStartM ?? 0);
   const summary: FinishSummary = {
     routeName: engine.route.name,
-    distanceM: snap.distance,
+    distanceM: ridden,
     movingMs: snap.movingMs,
     avgPowerW: snap.movingMs > 0 ? snap.energyJ / (snap.movingMs / 1000) : 0,
-    avgSpeedKmh: hours > 0 ? snap.distance / 1000 / hours : 0,
+    avgSpeedKmh: hours > 0 ? ridden / 1000 / hours : 0,
     climbedM: snap.climbed,
   };
   ride().setFinish({ phase: 'done', endsAt: Date.now() + FINISH_COUNTDOWN_MS, summary });

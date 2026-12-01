@@ -1,7 +1,7 @@
 import { toHex } from '../bytes';
 import type { FecMessage } from '../parsers/fec';
 import { writeCharacteristic } from '../session';
-import type { Bytes, ControlTarget, RiderWeights } from '../types';
+import { type Bytes, type ControlTarget, DEFAULT_WHEEL_MM, type RiderWeights } from '../types';
 import { CommandQueue } from './commandQueue';
 import {
   COMMAND_INTERVAL_MS,
@@ -57,7 +57,17 @@ export class FecController implements TrainerController {
     private readonly fec3: BluetoothRemoteGATTCharacteristic,
     private rider: RiderWeights,
     private readonly events: ControlEvents,
+    private readonly opts: {
+      /**
+       * Weights already written to this trainer successfully (e.g. before an automatic
+       * reconnect). When they match `rider`, page 55 isn't sent again.
+       */
+      riderOnTrainer?: RiderWeights | null;
+      /** Called after page 55 was written successfully. */
+      onRiderSent?(rider: RiderWeights): void;
+    } = {},
   ) {
+    this.riderSent = sameRider(opts.riderOnTrainer ?? null, rider);
     this.queue = new CommandQueue({
       minIntervalMs: COMMAND_INTERVAL_MS,
       onError: (_key, err) => events.onError(`Could not send to the trainer: ${errorMessage(err)}`),
@@ -96,9 +106,14 @@ export class FecController implements TrainerController {
   }
 
   setRider(rider: RiderWeights): void {
+    if (sameRider(this.rider, rider)) return;
     this.rider = rider;
     // Before the first command it's enough to remember it; apply() sends it.
     if (this.riderSent || this.controlling) this.queue.push('rider', () => this.sendRider());
+  }
+
+  holdWrites(ms: number): void {
+    this.queue.holdUntil(Date.now() + ms);
   }
 
   async release(timeoutMs: number): Promise<void> {
@@ -138,9 +153,10 @@ export class FecController implements TrainerController {
   }
 
   private async sendRider(): Promise<void> {
-    const { riderKg, bikeKg } = this.rider;
-    await this.write(userConfigurationPage(this.rider), `rider ${riderKg} kg + bike ${bikeKg} kg`);
+    const rider = this.rider;
+    await this.write(userConfigurationPage(rider), `rider ${rider.riderKg} kg + bike ${rider.bikeKg} kg`);
     this.riderSent = true;
+    this.opts.onRiderSent?.({ ...rider });
   }
 
   private async send(page: Bytes, label: string, key: string): Promise<void> {
@@ -196,6 +212,12 @@ export class FecController implements TrainerController {
     await writeCharacteristic(this.fec3, frame);
     this.events.onLog('info', `tx page ${page[0]} ${label}: ${toHex(new DataView(frame.buffer))}`);
   }
+}
+
+/** The same rider, bike and wheel, as far as page 55 is concerned. */
+export function sameRider(a: RiderWeights | null, b: RiderWeights | null): boolean {
+  if (!a || !b) return false;
+  return a.riderKg === b.riderKg && a.bikeKg === b.bikeKg && (a.wheelMm ?? DEFAULT_WHEEL_MM) === (b.wheelMm ?? DEFAULT_WHEEL_MM);
 }
 
 /** Names the command page 71 reports on, using the value it echoes back. */

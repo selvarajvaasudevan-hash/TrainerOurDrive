@@ -1,6 +1,7 @@
 import { CrankCadence } from './cadence';
 import type { ControlEvents, TrainerController } from './control/controller';
-import { FecController } from './control/fecController';
+import { formatGrade, formatWatts } from './control/controller';
+import { FecController, sameRider } from './control/fecController';
 import { parseFtmsFeatures } from './control/ftmsCommands';
 import { FtmsController } from './control/ftmsController';
 import { parseCyclingPowerMeasurement } from './parsers/cyclingPower';
@@ -45,6 +46,9 @@ export interface TrainerCallbacks {
   control: Omit<ControlEvents, 'onLog'>;
 }
 
+/** After an automatic reconnect, nothing is written to the trainer for this long, ms. */
+export const RECONNECT_HOLD_MS = 3000;
+
 /** How long Disconnect waits for the trainer to be set back to a flat road. */
 const RELEASE_TIMEOUT_MS = 2500;
 
@@ -79,6 +83,12 @@ export class TrainerConnection {
   private preference: ProtocolPreference = 'auto';
   private target: ControlTarget = { mode: 'off' };
   private controller: TrainerController | null = null;
+  /**
+   * Rider, bike and wheel last written to this trainer successfully (FE-C page 55). Kept across
+   * automatic reconnects, so page 55 is only sent again when something changed; forgotten on
+   * the rider's own Connect, since that may be a different or restarted trainer.
+   */
+  private riderOnTrainer: RiderWeights | null = null;
 
   constructor(
     private readonly cb: TrainerCallbacks,
@@ -87,13 +97,14 @@ export class TrainerConnection {
     this.session = new BleSession({
       onStatus: cb.onStatus,
       onLog: cb.onLog,
-      setup: (server, signal) => this.setup(server, signal),
+      setup: (server, signal, info) => this.setup(server, signal, info.reconnect),
     });
   }
 
   /** Call straight from a click handler (see BleSession.open). */
   connect(preference: ProtocolPreference): Promise<void> {
     this.preference = preference;
+    this.riderOnTrainer = null;
     return this.session.open(REQUEST_OPTIONS);
   }
 
@@ -141,7 +152,7 @@ export class TrainerConnection {
     );
   }
 
-  private async setup(server: BluetoothRemoteGATTServer, signal: AbortSignal): Promise<void> {
+  private async setup(server: BluetoothRemoteGATTServer, signal: AbortSignal, reconnect = false): Promise<void> {
     const services = (await server.getPrimaryServices()).map((s) => s.uuid);
     this.cb.onLog('info', `services: ${services.map(describeService).join(', ') || 'none'}`);
 
@@ -170,7 +181,12 @@ export class TrainerConnection {
       case 'fec': {
         const service = await server.getPrimaryService(SERVICE.tacxFec);
         const fec3 = await service.getCharacteristic(CHARACTERISTIC.tacxFecTx);
-        const controller = new FecController(fec3, this.rider, this.controlEvents());
+        const controller = new FecController(fec3, this.rider, this.controlEvents(), {
+          riderOnTrainer: reconnect ? this.riderOnTrainer : null,
+          onRiderSent: (rider) => {
+            this.riderOnTrainer = rider;
+          },
+        });
         this.attach(controller, signal);
 
         const ch = await service.getCharacteristic(CHARACTERISTIC.tacxFecRx);
@@ -206,8 +222,45 @@ export class TrainerConnection {
     this.cb.onLog('info', `listening via ${protocol.toUpperCase()}`);
     this.cb.onSession({ name: server.device.name ?? null, protocol, services, info, control });
 
-    // After a reconnect, pick up where we were.
+    if (reconnect) this.afterReconnect(protocol, signal);
+
+    // After a reconnect, pick up where we were (held back by afterReconnect).
     if (this.target.mode !== 'off') this.controller?.apply(this.target);
+  }
+
+  /**
+   * After an automatic reconnect: write nothing for a few seconds (the Vortex has dropped again
+   * right after an immediate page 55), send page 55 only if the weights changed since they were
+   * last written, then resend the current target. Each step is logged.
+   */
+  private afterReconnect(protocol: TrainerProtocol, signal: AbortSignal): void {
+    const controller = this.controller;
+    if (!controller) return;
+    controller.holdWrites(RECONNECT_HOLD_MS);
+    this.cb.onLog('info', `reconnect: holding all writes for ${RECONNECT_HOLD_MS / 1000} s`);
+    if (protocol === 'fec') {
+      const { riderKg, bikeKg } = this.rider;
+      if (sameRider(this.riderOnTrainer, this.rider)) {
+        this.cb.onLog('info', `reconnect: rider and bike unchanged (${riderKg} kg + ${bikeKg} kg), page 55 not sent again`);
+      } else {
+        this.cb.onLog(
+          'info',
+          this.riderOnTrainer
+            ? `reconnect: rider or bike changed since the last page 55, sending ${riderKg} kg + ${bikeKg} kg after the hold`
+            : `reconnect: page 55 never confirmed on this trainer, sending ${riderKg} kg + ${bikeKg} kg after the hold`,
+        );
+      }
+    }
+    this.cb.onLog(
+      'info',
+      this.target.mode === 'off'
+        ? 'reconnect: no target to resend (control is off)'
+        : `reconnect: will resend ${this.target.mode === 'grade' ? formatGrade(this.target.gradePct) : formatWatts(this.target.watts)} after the hold`,
+    );
+    const timer = setTimeout(() => {
+      if (!signal.aborted) this.cb.onLog('info', 'reconnect: hold over, writing to the trainer again');
+    }, RECONNECT_HOLD_MS);
+    signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
   }
 
   /** Subscribes to the FTMS control point and status. Returns null if the trainer has no control point. */

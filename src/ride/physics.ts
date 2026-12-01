@@ -24,6 +24,13 @@ export const MAX_SPEED = 27.8;
 export const RESPONSE_MASS = 0.35;
 /** Below this the bike is treated as stopped (no rolling resistance). */
 const STOPPED = 0.05;
+/**
+ * Below this speed, m/s, the drive force is held at power·η / DRIVE_CAP_SPEED so a standing
+ * start doesn't divide by zero. Low enough that a rider who can hold a crawl up a steep climb
+ * can also start from a standstill: at 1 m/s, 120 W gave ~116 N, less than gravity + rolling
+ * at 12–14 % for 91 kg, so speed stuck at 0 although 120 W holds ~0.93 m/s there.
+ */
+export const DRIVE_CAP_SPEED = 0.3;
 
 export interface PhysicsParams {
   /** Rider + bike, kg. */
@@ -81,8 +88,8 @@ export function steadySpeed(power: number, gradePct: number, p: PhysicsParams): 
  * doesn't divide by zero. Speed never goes negative (no rolling backwards).
  */
 export function stepSpeed(v: number, power: number, gradePct: number, dt: number, p: PhysicsParams): number {
-  // Cap the drive force at what the rider could push at 1 m/s.
-  const drive = (Math.max(0, power) * p.drivetrainEff) / Math.max(v, 1);
+  // Cap the drive force at what the rider could push at DRIVE_CAP_SPEED.
+  const drive = (Math.max(0, power) * p.drivetrainEff) / Math.max(v, DRIVE_CAP_SPEED);
   const net = drive - resistingForce(v, gradePct, p);
   // Wheels and drivetrain add a little rotating inertia (~2 kg equivalent).
   const next = v + (net / (p.massKg * RESPONSE_MASS + 2)) * dt;

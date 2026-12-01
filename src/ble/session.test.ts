@@ -75,6 +75,19 @@ describe('BleSession.open', () => {
     expect(gatt.connect).toHaveBeenCalledTimes(2);
   });
 
+  it('tells setup whether a connection is the rider’s own or an automatic reconnect', async () => {
+    const { session, hooks } = harness(['ok']);
+    const opened = session.open({ acceptAllDevices: true });
+    await vi.advanceTimersByTimeAsync(0);
+    await opened;
+    expect(hooks.setup).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { reconnect: false });
+
+    const device = (await navigator.bluetooth.requestDevice()) as unknown as EventTarget;
+    device.dispatchEvent(new Event('gattserverdisconnected'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(hooks.setup).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), { reconnect: true });
+  });
+
   it('still reconnects when an established connection drops mid-ride', async () => {
     const { session, gatt, logs } = harness(['ok']);
     const opened = session.open({ acceptAllDevices: true });

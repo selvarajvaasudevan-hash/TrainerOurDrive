@@ -19,6 +19,8 @@ export interface TrainerController {
   setRider(rider: RiderWeights): void;
   /** If the app has been controlling the trainer, sets it back to a flat road and waits up to `timeoutMs`. */
   release(timeoutMs: number): Promise<void>;
+  /** Writes nothing for `ms`; commands asked for meanwhile wait (the newest target wins). */
+  holdWrites(ms: number): void;
   dispose(): void;
 }
 

@@ -8,7 +8,7 @@ export interface SessionHooks {
    * with `signal`: it is aborted when that connection ends, so a reconnect never
    * stacks duplicate handlers.
    */
-  setup(server: BluetoothRemoteGATTServer, signal: AbortSignal): Promise<void>;
+  setup(server: BluetoothRemoteGATTServer, signal: AbortSignal, info: { reconnect: boolean }): Promise<void>;
 }
 
 /** Back-off between reconnect attempts after an unexpected drop. ~15 s in total. */
@@ -94,7 +94,8 @@ export class BleSession {
     this.hooks.onStatus('disconnected');
   }
 
-  private async establish(): Promise<void> {
+  /** `reconnect`: an automatic reconnect after a drop, not the rider's own Connect. */
+  private async establish(reconnect = false): Promise<void> {
     const gatt = this.device?.gatt;
     if (!gatt) throw new Error('The selected device has no GATT server.');
 
@@ -103,7 +104,7 @@ export class BleSession {
     this.connection = connection;
 
     const server = await gatt.connect();
-    await this.hooks.setup(server, connection.signal);
+    await this.hooks.setup(server, connection.signal, { reconnect });
     this.hooks.onStatus('connected');
   }
 
@@ -124,7 +125,7 @@ export class BleSession {
         await sleep(delay);
         if (this.closing || !this.device) return;
         try {
-          await this.establish();
+          await this.establish(true);
           this.hooks.onLog('info', `reconnected (attempt ${i + 1})`);
           return;
         } catch (err) {

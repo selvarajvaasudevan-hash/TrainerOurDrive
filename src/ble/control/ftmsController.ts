@@ -90,6 +90,10 @@ export class FtmsController implements TrainerController {
     await Promise.race([this.queue.whenIdle(), timeout(timeoutMs)]);
   }
 
+  holdWrites(ms: number): void {
+    this.queue.holdUntil(Date.now() + ms);
+  }
+
   dispose(): void {
     this.queue.dispose();
     if (this.pending) {

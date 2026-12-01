@@ -32,6 +32,14 @@ export class CommandQueue {
     void this.pump();
   }
 
+  /**
+   * Starts no job before `t` (ms, wall clock). Jobs pushed meanwhile wait, newest per key
+   * winning as usual. Used after a reconnect, to give the trainer a moment before any write.
+   */
+  holdUntil(t: number): void {
+    this.lastStartAt = Math.max(this.lastStartAt, t - this.options.minIntervalMs);
+  }
+
   /** Drops a waiting job. A job already running finishes. */
   cancel(key: string): void {
     this.pending.delete(key);
@@ -58,8 +66,11 @@ export class CommandQueue {
     this.running = true;
     try {
       while (!this.disposed && this.pending.size > 0) {
-        const wait = this.lastStartAt + this.options.minIntervalMs - Date.now();
-        if (wait > 0) await sleep(wait);
+        // Re-checked after each sleep: a hold may have been added meanwhile.
+        for (let wait = this.lastStartAt + this.options.minIntervalMs - Date.now(); wait > 0; ) {
+          await sleep(wait);
+          wait = this.lastStartAt + this.options.minIntervalMs - Date.now();
+        }
 
         const next = this.pending.entries().next();
         if (this.disposed || next.done) break;

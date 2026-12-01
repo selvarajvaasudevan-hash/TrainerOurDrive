@@ -42,6 +42,21 @@ describe('CommandQueue', () => {
     expect(ran).toEqual(['good']);
   });
 
+  it('holds every job until a set time, even one already waiting, the newest per key winning', async () => {
+    const q = make();
+    const ran: string[] = [];
+    q.push('first', async () => void ran.push('first'));
+    await vi.advanceTimersByTimeAsync(0);
+    q.push('target', async () => void ran.push('grade 1')); // waits ~1 s for the interval
+    await vi.advanceTimersByTimeAsync(200);
+    q.holdUntil(Date.now() + 3000); // at 200 ms, while it is already sleeping: hold until 3200 ms
+    q.push('target', async () => void ran.push('grade 2'));
+    await vi.advanceTimersByTimeAsync(2900); // 3100 ms: still held
+    expect(ran).toEqual(['first']);
+    await vi.advanceTimersByTimeAsync(200); // 3300 ms
+    expect(ran).toEqual(['first', 'grade 2']);
+  });
+
   it('cancels a waiting job', async () => {
     const q = make();
     const ran: string[] = [];

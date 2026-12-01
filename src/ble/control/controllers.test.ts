@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseFecMessage } from '../parsers/fec';
 import { antFrame as antTestFrame, fakeCharacteristic, view } from '../testUtils';
 import type { ControlEvents } from './controller';
-import { FecController } from './fecController';
+import { FecController, sameRider } from './fecController';
 import { FtmsController } from './ftmsController';
 
 function events() {
@@ -174,6 +174,55 @@ describe('FecController', () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]!.slice(4, 12)).toEqual([0x01, 0x80, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff]);
     expect(ev.onLog).toHaveBeenCalledWith('info', expect.stringContaining('spin-down calibration request'));
+  });
+
+  describe('after an automatic reconnect', () => {
+    const rider = { riderKg: 82, bikeKg: 9, wheelMm: 2096 };
+
+    it('writes nothing for 3 s, skips page 55 when the weights are unchanged, then resends the grade', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events(), { riderOnTrainer: { ...rider } });
+      fec.holdWrites(3000);
+      fec.apply({ mode: 'grade', gradePct: 6.2 });
+      await vi.advanceTimersByTimeAsync(2900);
+      expect(writes).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(writes.map(pageOf)).toEqual([51, 70]);
+    });
+
+    it('sends page 55 first when the weights changed, and reports what was sent', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const sent: unknown[] = [];
+      const fec = new FecController(characteristic, rider, events(), {
+        riderOnTrainer: { ...rider, riderKg: 91 },
+        onRiderSent: (r) => sent.push(r),
+      });
+      fec.holdWrites(3000);
+      fec.apply({ mode: 'grade', gradePct: 6.2 });
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(writes.map(pageOf)).toEqual([55]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(writes.map(pageOf)).toEqual([55, 51, 70]);
+      expect(sent).toEqual([rider]);
+    });
+
+    it('treats the wheel as part of the weights page', () => {
+      expect(sameRider(rider, { ...rider })).toBe(true);
+      expect(sameRider(rider, { ...rider, wheelMm: 2105 })).toBe(false);
+      expect(sameRider({ riderKg: 75, bikeKg: 9 }, { riderKg: 75, bikeKg: 9, wheelMm: 2105 })).toBe(true); // 2105 is the default
+      expect(sameRider(null, rider)).toBe(false);
+    });
+
+    it('sends nothing when the rider "changes" to the same weights', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events(), { riderOnTrainer: { ...rider } });
+      fec.apply({ mode: 'grade', gradePct: 1 });
+      await vi.advanceTimersByTimeAsync(1000);
+      writes.length = 0;
+      fec.setRider({ ...rider });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(writes).toEqual([]);
+    });
   });
 
   it('puts the trainer back on a flat road on release, and does nothing if it never controlled', async () => {

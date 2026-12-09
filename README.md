@@ -176,6 +176,17 @@ so a reload or crash mid-ride doesn't lose it: reopen the page and download it.
 Only one ride is kept in the browser; starting a new one asks first if the last
 wasn't downloaded. Signed-in riders also keep every ride in their account (see below).
 
+### Resuming after a reload
+
+If the page is refreshed or the browser crashes mid-ride, the ride isn't lost. Load
+the **same route** again (within 12 hours) and the ride panel offers **Resume ride
+at X km** or **Discard**. Resuming carries on the same recording (the time away is
+just a stop in the .FIT file), starts **paused** at that spot, and the grade is sent
+to the trainer again when you press **Start** or pedal. If you were riding with a
+video, choose the video file again; it jumps to where you resumed. Resuming is
+solo: a group room isn't rejoined automatically. After a crash you can lose up to
+30 s of progress, because the recording is saved every 30 s.
+
 ## Ride with video (in progress)
 
 A **Video** view will play a real-road `.mp4` in step with your ride, with both

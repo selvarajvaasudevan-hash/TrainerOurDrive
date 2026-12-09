@@ -30,6 +30,20 @@ const DEBUG = typeof window !== 'undefined' && new URLSearchParams(window.locati
 
 type Status = 'empty' | 'loading' | 'ready' | 'mismatch';
 
+/**
+ * After a ride was resumed from a reload: the video file can't be kept across one, so the rider
+ * chooses it again, and it jumps to where the ride resumed.
+ */
+export function ResumedVideoHint({ resumedAtM }: { resumedAtM: number | null }) {
+  if (resumedAtM === null) return null;
+  return (
+    <p className="small">
+      Your ride was resumed at {(resumedAtM / 1000).toFixed(2)} km. A video can't be kept across a reload: choose it again
+      and it will jump to that point.
+    </p>
+  );
+}
+
 const signed = (v: number, digits = 1) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(digits)}`;
 
 /**
@@ -43,6 +57,7 @@ const signed = (v: number, digits = 1) => `${v >= 0 ? '+' : '−'}${Math.abs(v).
 export function RouteVideo({ route, distance, riding, full = false, onFail }: RouteVideoProps) {
   const key = routeVideoKey(route);
   const file = useVideo((s) => s.files[key] ?? null);
+  const resumedAtM = useRide((s) => s.resumedAtM);
   const setFile = useVideo((s) => s.setFile);
   const setDuration = useVideo((s) => s.setDuration);
 
@@ -278,6 +293,7 @@ export function RouteVideo({ route, distance, riding, full = false, onFail }: Ro
                 Choose the <strong>.mp4</strong> that belongs to <strong>{route.name}</strong>. It is played from this
                 computer and never uploaded.
               </p>
+              {status === 'empty' && <ResumedVideoHint resumedAtM={resumedAtM} />}
               {message && <p className="device-card__error" role="alert">{message}</p>}
               <button type="button" className="btn" onClick={() => picker.current?.click()}>
                 {status === 'mismatch' ? 'Choose another video file' : 'Choose video file'}

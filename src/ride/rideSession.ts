@@ -11,7 +11,18 @@ import { createClimbAlert, unlockVoiceOnFirstInteraction } from '@/route/climbAl
 import { type Route, pointAt } from '@/route/route';
 import { useRoom } from '@/store/room';
 import { devStartMetres } from '@/dev/devStart';
+import { simWatts } from '@/dev/simRider';
 import { physicsParams } from './physics';
+import {
+  STATE_SAVE_EVERY_MS,
+  type SavedRide,
+  clearSavedRide,
+  loadSavedRide,
+  planResume,
+  routeId,
+  sameRoute,
+  saveSavedRide,
+} from './resume';
 import { RideEngine, type RideSnapshot } from './rideEngine';
 import { closeRideView, openRideView } from './rideView';
 
@@ -52,10 +63,19 @@ export const FINISH_COUNTDOWN_MS = 10_000;
 export const APPROACH_M = 200;
 let finishTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** When the ride's snapshot was last kept in this browser, ms. */
+let lastStateSaveAt = 0;
+/** A ride that was in progress when the page was last closed; offered back when its route is loaded. */
+let savedRide: SavedRide | null = loadSavedRide();
+
 const live = () => useLive.getState();
 const ride = () => useRide.getState();
 
 if (lastRecording) ride().setLastRide(summarize(lastRecording));
+if (savedRide) {
+  // Where it would resume: the recording's last sample when there is one, else the snapshot.
+  ride().setResumable({ route: savedRide.route, distance: planResume(savedRide, lastRecording).distance, savedAt: savedRide.savedAt });
+}
 
 const fresh = (r: { value: number; at: number } | null, now: number): number | null =>
   r && now - r.at <= STALE_AFTER_MS ? r.value : null;
@@ -80,6 +100,7 @@ function tick(): void {
   if (before === 'riding') record(now, snap);
   if (before === 'riding' && snap.status === 'riding') climbAlert?.(snap.distance, snap.speed, now);
   publish(snap);
+  if (before === 'riding' && snap.status === 'riding' && now - lastStateSaveAt >= STATE_SAVE_EVERY_MS) persistRideState();
   if (before === 'riding' && snap.status === 'finished') completeRide();
 }
 
@@ -113,8 +134,36 @@ function persist(): void {
   ride().setLastRide(summarize(lastRecording));
 }
 
-// Closing or reloading the tab mid-ride keeps what was recorded.
-if (typeof window !== 'undefined') window.addEventListener('pagehide', persist);
+/**
+ * Keeps a snapshot of the ride in progress, so the ride can be offered back after a reload. Not for
+ * test rides (?start=) and simulated riders (?sim=), which aren't recorded or kept.
+ */
+function persistRideState(): void {
+  if (!engine || !recorder || testStartM !== null || simWatts() !== null) return;
+  const snap = engine.snapshot;
+  if (snap.status !== 'riding' && snap.status !== 'paused') return;
+  lastStateSaveAt = Date.now();
+  saveSavedRide({
+    v: 1,
+    savedAt: lastStateSaveAt,
+    route: routeId(engine.route),
+    status: snap.status,
+    distance: snap.distance,
+    movingMs: snap.movingMs,
+    energyJ: snap.energyJ,
+    climbed: snap.climbed,
+    difficulty: ride().difficulty,
+    recordingId: recorder.recording.startedAt,
+  });
+}
+
+// Closing or reloading the tab mid-ride keeps what was recorded, and the ride itself.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => {
+    persist();
+    persistRideState();
+  });
+}
 
 // The first click or key press unlocks spoken climb warnings, even for starts that aren't clicks.
 unlockVoiceOnFirstInteraction();
@@ -240,7 +289,10 @@ export function startRide(opts: { auto?: boolean } = {}): void {
   ride().setAutoPaused(false);
   if (status === 'finished') engine = newEngine(engine.route);
   const resuming = status === 'paused';
+  ride().setResumedAt(null);
   if (!resuming) {
+    // A new ride replaces any ride saved from an earlier page load.
+    forgetSavedRide();
     // Dev aid: ?start=<metres> begins a test ride part-way along the route.
     const devStart = devStartMetres();
     testStartM = null;
@@ -261,6 +313,7 @@ export function startRide(opts: { auto?: boolean } = {}): void {
     climbAlert = createClimbAlert(engine.route, { gradeScale: () => ride().difficulty });
   }
   engine.start(now);
+  persistRideState();
   if (!(opts.auto && status === 'paused')) openRideView();
   lastSentGrade = null;
   startTicking();
@@ -277,6 +330,7 @@ export function pauseRide(opts: { auto?: boolean } = {}): void {
   ride().setAutoPaused(opts.auto === true);
   recorder?.pause(Date.now());
   persist();
+  persistRideState();
   lastSentGrade = 0;
   setRouteGrade(0);
   releaseScreen();
@@ -308,6 +362,8 @@ function endRecording(): void {
   persist();
   recorder = null;
   climbAlert = null;
+  forgetSavedRide();
+  ride().setResumedAt(null);
   stopTicking();
   lastSentGrade = null;
   ride().setAutoPaused(false);
@@ -363,6 +419,58 @@ export function dismissFinish(): void {
   clearFinish();
   closeRideView();
   releaseScreen();
+}
+
+/** Drops the saved ride (kept from an earlier page load), here and in this browser. */
+function forgetSavedRide(): void {
+  savedRide = null;
+  clearSavedRide();
+  if (ride().resumable !== null) ride().setResumable(null);
+}
+
+/**
+ * Brings back the ride that was in progress when the page was closed, for the route now loaded:
+ * paused where it was, with its recording carried on (nothing invented for the time away), the
+ * climb alert and difficulty as they were. The rider connects the trainer and presses Resume (or
+ * pedals); the current grade is sent then, as for any resume. Solo: rooms aren't rejoined.
+ * Returns false when there is nothing to resume for this route.
+ */
+export function resumeSavedRide(): boolean {
+  const saved = savedRide;
+  if (!saved || !engine || engine.snapshot.status !== 'ready') return false;
+  if (!sameRoute(saved.route, engine.route) || useRoom.getState().status !== 'idle') return false;
+
+  const plan = planResume(saved, lastRecording);
+  const now = Date.now();
+  // The difficulty the ride had, before the engine works out the trainer's grade for this spot.
+  if (saved.difficulty !== ride().difficulty) setDifficulty(saved.difficulty);
+  engine.restore(plan);
+
+  if (plan.recording) {
+    recorder = RideRecorder.continuing(plan.recording);
+  } else {
+    // No recording for it yet (it was under 30 s old): start one here, its timer stopped until Resume.
+    recorder = new RideRecorder(engine.route.name, now);
+    recorder.pause(now);
+  }
+  lastRecording = recorder.recording;
+  samplesSinceSave = 0;
+  testStartM = null;
+  climbAlert = createClimbAlert(engine.route, { gradeScale: () => ride().difficulty });
+  ride().setAutoPaused(false);
+  ride().setResumable(null);
+  ride().setResumedAt(engine.snapshot.distance);
+  savedRide = null;
+  persist();
+  // Keep it resumable if the page is reloaded again before Resume is pressed.
+  persistRideState();
+  publish(engine.snapshot);
+  return true;
+}
+
+/** Drops the ride that could have been resumed. Its recording stays as the last ride, to download. */
+export function discardSavedRide(): void {
+  forgetSavedRide();
 }
 
 /** Saves the latest ride as a .FIT file. Throws if nothing was recorded. */

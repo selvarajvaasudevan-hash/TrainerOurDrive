@@ -2,6 +2,7 @@ import { CrankCadence } from './cadence';
 import type { ControlEvents, TrainerController } from './control/controller';
 import { formatGrade, formatWatts } from './control/controller';
 import { FecController, sameRider } from './control/fecController';
+import { StatusWatcher } from './control/trainerStatus';
 import { parseFtmsFeatures } from './control/ftmsCommands';
 import { FtmsController } from './control/ftmsController';
 import { parseCyclingPowerMeasurement } from './parsers/cyclingPower';
@@ -181,6 +182,7 @@ export class TrainerConnection {
       case 'fec': {
         const service = await server.getPrimaryService(SERVICE.tacxFec);
         const fec3 = await service.getCharacteristic(CHARACTERISTIC.tacxFecTx);
+        const statusWatcher = new StatusWatcher();
         const controller = new FecController(fec3, this.rider, this.controlEvents(), {
           riderOnTrainer: reconnect ? this.riderOnTrainer : null,
           onRiderSent: (rider) => {
@@ -193,7 +195,13 @@ export class TrainerConnection {
         await subscribe(ch, signal, (v) => {
           const msg = parseFecMessage(v);
           if (!msg) return;
-          if (msg.kind === 'trainer') this.cb.onFeedback(msg.feedback);
+          if (msg.kind === 'trainer') {
+            this.cb.onFeedback(msg.feedback);
+            // Log the trainer's status bits when they change (and the first time this connection sees them).
+            const line = statusWatcher.update(msg.feedback);
+            if (line) this.cb.onLog('info', line);
+            controller.onTrainerFeedback(msg.feedback);
+          }
           if (msg.kind === 'commandStatus') controller.onCommandStatus(msg);
           if (msg.kind === 'calibrationProgress' || msg.kind === 'calibrationResult') this.cb.onCalibration(msg, v);
           this.cb.onData(fecToTrainerData(msg), v, fecSource(msg));
@@ -241,7 +249,10 @@ export class TrainerConnection {
     if (protocol === 'fec') {
       const { riderKg, bikeKg } = this.rider;
       if (sameRider(this.riderOnTrainer, this.rider)) {
-        this.cb.onLog('info', `reconnect: rider and bike unchanged (${riderKg} kg + ${bikeKg} kg), page 55 not sent again`);
+        this.cb.onLog(
+          'info',
+          `reconnect: rider and bike unchanged (${riderKg} kg + ${bikeKg} kg): page 55 is sent only if the trainer reports "user configuration required"`,
+        );
       } else {
         this.cb.onLog(
           'info',

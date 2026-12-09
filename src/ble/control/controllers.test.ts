@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseFecMessage } from '../parsers/fec';
 import { antFrame as antTestFrame, fakeCharacteristic, view } from '../testUtils';
 import type { ControlEvents } from './controller';
+import type { TrainerFeedback } from '../types';
 import { FecController, sameRider } from './fecController';
 import { FtmsController } from './ftmsController';
 
@@ -222,6 +223,165 @@ describe('FecController', () => {
       fec.setRider({ ...rider });
       await vi.advanceTimersByTimeAsync(3000);
       expect(writes).toEqual([]);
+    });
+  });
+
+  describe('when the trainer says it needs user configuration (page 25 byte 6 = 0x60)', () => {
+    const rider = { riderKg: 82, bikeKg: 9, wheelMm: 2096 };
+    const fb = (over: Partial<TrainerFeedback> = {}): TrainerFeedback => ({
+      targetPowerLimit: 'ok',
+      powerCalibrationRequired: false,
+      resistanceCalibrationRequired: false,
+      userConfigurationRequired: false,
+      statusBits: 0,
+      ...over,
+    });
+    /** What the Vortex reported after an automatic reconnect. */
+    const NEEDS_CONFIG = fb({ resistanceCalibrationRequired: true, userConfigurationRequired: true, statusBits: 0x6 });
+    const same = () => ({ riderOnTrainer: { ...rider } });
+    const pages = (writes: number[][]) => writes.map(pageOf);
+
+    it('sends page 55 after the hold even though the weights are unchanged, then the grade', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events(), same());
+      fec.holdWrites(3000);
+      fec.apply({ mode: 'grade', gradePct: 6.2 });
+      fec.onTrainerFeedback(NEEDS_CONFIG); // arrives during the hold
+      await vi.advanceTimersByTimeAsync(2900);
+      expect(writes).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(pages(writes)).toEqual([55]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(pages(writes)).toEqual([55, 51, 70]);
+    });
+
+    it('does the same for an ERG target', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events(), same());
+      fec.holdWrites(3000); // as after a reconnect: the flag arrives before anything is written
+      fec.apply({ mode: 'erg', watts: 150 });
+      fec.onTrainerFeedback(NEEDS_CONFIG);
+      await vi.advanceTimersByTimeAsync(4100);
+      expect(pages(writes)).toEqual([55, 49, 70]);
+    });
+
+    it('resends page 55 and then the same grade when the flag comes after the grade was sent', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events(), same());
+      fec.apply({ mode: 'grade', gradePct: 6.2 });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(pages(writes)).toEqual([51, 70]);
+      const firstGrade = writes[0]!;
+      writes.length = 0;
+
+      fec.onTrainerFeedback(NEEDS_CONFIG);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(pages(writes)).toEqual([55]);
+      await vi.advanceTimersByTimeAsync(1000);
+      // The grade it forgot goes out again, although it is the same value as before.
+      expect(pages(writes)).toEqual([55, 51, 70]);
+      expect(writes[1]).toEqual(firstGrade);
+    });
+
+    it('never queues page 55 twice, even when commands arrive while it is being written', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events()); // weights not yet on the trainer
+      fec.apply({ mode: 'grade', gradePct: 1 });
+      fec.apply({ mode: 'grade', gradePct: 2 }); // the slider moved while page 55 is in flight
+      fec.apply({ mode: 'grade', gradePct: 3 });
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(pages(writes).filter((p) => p === 55)).toHaveLength(1);
+      expect(pages(writes)[0]).toBe(55);
+    });
+
+    it('sends nothing for a status without the flag', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events(), same());
+      fec.apply({ mode: 'grade', gradePct: 2 });
+      await vi.advanceTimersByTimeAsync(1000);
+      writes.length = 0;
+      fec.onTrainerFeedback(fb({ resistanceCalibrationRequired: true, statusBits: 0x2 }));
+      fec.onTrainerFeedback(fb());
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(writes).toEqual([]);
+    });
+
+    it('waits for a command before sending page 55 when the trainer is only being watched', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events(), same());
+      fec.onTrainerFeedback(NEEDS_CONFIG);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(writes).toEqual([]); // control is off: nothing is written to the trainer
+
+      fec.apply({ mode: 'grade', gradePct: 3 });
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(pages(writes)).toEqual([55, 51, 70]); // page 55 first, as for a first command
+    });
+
+    it('does not start a second page 55 while the first is still being written', async () => {
+      let fec!: FecController;
+      const { characteristic, writes } = fakeCharacteristic((bytes) => {
+        if (bytes[4] === 55) fec.onTrainerFeedback(NEEDS_CONFIG); // page 25 arrives mid-write
+      });
+      fec = new FecController(characteristic, rider, events(), same());
+      fec.apply({ mode: 'grade', gradePct: 6.2 });
+      fec.onTrainerFeedback(NEEDS_CONFIG);
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(pages(writes).filter((p) => p === 55)).toHaveLength(1);
+    });
+
+    it('does not repeat page 55 while the flag is still up: one try, then at most three, then it gives up quietly', async () => {
+      const ev = events();
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, ev, same());
+      fec.apply({ mode: 'grade', gradePct: 6.2 });
+      // Page 25 four times a second for 40 s, the flag never clearing.
+      for (let i = 0; i < 160; i++) {
+        fec.onTrainerFeedback(NEEDS_CONFIG);
+        await vi.advanceTimersByTimeAsync(250);
+      }
+      expect(pages(writes).filter((p) => p === 55)).toHaveLength(3);
+      const gaveUp = ev.onLog.mock.calls.filter(([, m]) => String(m).includes('carrying on without sending it again'));
+      expect(gaveUp).toHaveLength(1);
+      expect(gaveUp[0]![0]).toBe('warn');
+    });
+
+    it('tries again later in the first seconds only after the retry delay', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events(), same());
+      fec.apply({ mode: 'grade', gradePct: 6.2 });
+      await vi.advanceTimersByTimeAsync(1000);
+      fec.onTrainerFeedback(NEEDS_CONFIG); // resend 1, at 1 s
+      await vi.advanceTimersByTimeAsync(4500);
+      fec.onTrainerFeedback(NEEDS_CONFIG); // 4.5 s after it: too soon
+      expect(pages(writes).filter((p) => p === 55)).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      fec.onTrainerFeedback(NEEDS_CONFIG); // 5.5 s after it: allowed
+      await vi.advanceTimersByTimeAsync(10);
+      expect(pages(writes).filter((p) => p === 55)).toHaveLength(2);
+    });
+
+    it('starts counting again once the flag has cleared', async () => {
+      const { characteristic, writes } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, events(), same());
+      fec.apply({ mode: 'grade', gradePct: 6.2 });
+      await vi.advanceTimersByTimeAsync(1000);
+      for (const round of [1, 2, 3, 4]) {
+        fec.onTrainerFeedback(NEEDS_CONFIG);
+        await vi.advanceTimersByTimeAsync(2000);
+        fec.onTrainerFeedback(fb()); // the trainer is satisfied
+        await vi.advanceTimersByTimeAsync(4000); // past the retry delay
+        expect(pages(writes).filter((p) => p === 55)).toHaveLength(round);
+      }
+    });
+
+    it('logs what it is doing', async () => {
+      const ev = events();
+      const { characteristic } = fakeCharacteristic();
+      const fec = new FecController(characteristic, rider, ev, same());
+      fec.apply({ mode: 'grade', gradePct: 6.2 });
+      fec.onTrainerFeedback(NEEDS_CONFIG);
+      expect(ev.onLog).toHaveBeenCalledWith('info', 'the trainer needs user configuration: sending page 55 again (82 kg + 9 kg), then the current target');
     });
   });
 

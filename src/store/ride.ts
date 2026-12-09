@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { RecordingSummary } from '@/record/recording';
+import type { ResumableRide } from '@/ride/resume';
 import type { RideSnapshot } from '@/ride/rideEngine';
 import type { Route } from '@/route/route';
 
@@ -78,6 +79,12 @@ interface RideState {
   /** The ride was paused because the rider stopped pedalling (not by the Pause button). */
   autoPaused: boolean;
   setAutoPaused(on: boolean): void;
+  /** A ride that was in progress when the page was last closed, which can be resumed. */
+  resumable: ResumableRide | null;
+  setResumable(resumable: ResumableRide | null): void;
+  /** Where the ride was resumed after a reload, m, until it is under way again; null otherwise. */
+  resumedAtM: number | null;
+  setResumedAt(distance: number | null): void;
   setLastRide(lastRide: RecordingSummary | null): void;
   setRoute(route: Route | null, ride: RideSnapshot | null): void;
   setRide(ride: RideSnapshot): void;
@@ -99,6 +106,10 @@ export const useRide = create<RideState>()((set) => ({
   setAutoStart: (autoStart) => set({ autoStart }),
   autoPaused: false,
   setAutoPaused: (autoPaused) => set({ autoPaused }),
+  resumable: null,
+  setResumable: (resumable) => set({ resumable }),
+  resumedAtM: null,
+  setResumedAt: (resumedAtM) => set({ resumedAtM }),
   setLastRide: (lastRide) => set({ lastRide }),
   setRoute: (route, ride) => set({ route, ride, routeError: null }),
   setRide: (ride) => set({ ride }),

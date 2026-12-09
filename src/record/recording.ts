@@ -48,7 +48,14 @@ export class RideRecorder {
   private readonly rec: Recording;
   private lastSecond = Number.NEGATIVE_INFINITY;
 
-  constructor(routeName: string, now: number) {
+  constructor(routeName: string, now: number, existing: Recording | null = null) {
+    if (existing) {
+      this.rec = existing;
+      const last = existing.samples.at(-1);
+      // A sample was just taken in the last one's second: don't take another in it.
+      if (last) this.lastSecond = Math.floor(last.t / 1000);
+      return;
+    }
     this.rec = {
       routeName,
       startedAt: now,
@@ -59,6 +66,23 @@ export class RideRecorder {
       ended: false,
       downloaded: false,
     };
+  }
+
+  /**
+   * Carries on an unfinished recording after a page reload, in the same recording: its samples
+   * are kept as they are and none are made up for the time the page was away. The timer is shown
+   * stopped from just after the last sample until the ride is resumed (resume() adds the start),
+   * so the gap counts as a pause and not as riding time. The file has changed since it was last
+   * downloaded or saved to the account, so those marks are cleared.
+   */
+  static continuing(rec: Recording): RideRecorder {
+    const recorder = new RideRecorder(rec.routeName, rec.startedAt, rec);
+    // A second after the last sample, so the stop comes after it in the file.
+    recorder.pause((rec.samples.at(-1)?.t ?? rec.startedAt) + 1000);
+    rec.ended = false;
+    rec.downloaded = false;
+    rec.cloudSaved = false;
+    return recorder;
   }
 
   get recording(): Recording {

@@ -111,3 +111,33 @@ describe('RideEngine', () => {
     expect(e.snapshot.distance).toBeCloseTo(e.route.totalDistance);
   });
 });
+
+describe('RideEngine.restore', () => {
+  const saved = { distance: 600, movingMs: 120_000, energyJ: 90_000, climbed: 12 };
+
+  it('puts a ready ride back, paused and standing', () => {
+    const e = new RideEngine(route(), params, 1);
+    e.restore(saved);
+    expect(e.snapshot).toMatchObject({ status: 'paused', speed: 0, ...saved });
+  });
+
+  it('carries on from there once started', () => {
+    const e = new RideEngine(route(), params, 1);
+    e.restore(saved);
+    e.start(10_000);
+    ride(e, 10_000, 30, 200);
+    expect(e.snapshot.status).toBe('riding');
+    expect(e.snapshot.distance).toBeGreaterThan(600);
+    expect(e.snapshot.movingMs).toBeGreaterThan(120_000);
+  });
+
+  it('keeps the distance inside the route and ignores a ride already under way', () => {
+    const e = new RideEngine(route(), params, 1);
+    e.restore({ ...saved, distance: 1e9 });
+    expect(e.snapshot.distance).toBeLessThan(1e9);
+    const f = new RideEngine(route(), params, 1);
+    f.start(0);
+    f.restore(saved);
+    expect(f.snapshot).toMatchObject({ status: 'riding', distance: 0 });
+  });
+});

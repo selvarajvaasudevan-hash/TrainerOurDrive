@@ -97,6 +97,15 @@ UI (ControlCard) → devices.ts → TrainerConnection.setTarget()
   confirmation when it comes, but never block on it, since not every firmware answers.
 - **Reconnect** builds a new controller, which redoes the FTMS handshake or
   FE-C page 55, then re-sends the current target.
+- **Trainer lost its configuration.** A trainer that power-cycles or drops its link can
+  forget page 55. FE-C page 25 byte 6 (high nibble) then reports "user configuration
+  required" (bit 2, mask 0x4; 0x2 is "resistance calibration required"), e.g. `0x60`.
+  After the 3 s reconnect hold, `FecController.onTrainerFeedback` sends page 55 whenever
+  that bit is up, even when the weights are unchanged, then the current target again.
+  It waits 5 s between tries and gives up after 3 (logged once), so a trainer that
+  never clears the flag isn't flooded. `riderInFlight` stops a second page 55 being
+  queued while one is being written. `ble/control/trainerStatus.ts` logs the status
+  bits whenever they change ("trainer status: user configuration required (bits 0x4)").
 - **Off and Disconnect** set a 0 % grade first, so the trainer isn't left hard.
 - **Losing control (FTMS).** Fitness Machine Status `0xFF` means another app
   took control. The app says so, and the next change requests control again.
@@ -266,6 +275,30 @@ can't change it. The countdown ends in `dismissFinish()` (closes the view);
 **Stop now** is `finishRide()`, which does the same at once; **Ride again**
 (`startRide`) cancels the timer. A manual **End ride** still stops immediately.
 Other riders see this rider as `finished` from the line.
+
+### Resume after a reload
+
+A refresh or crash mid-ride used to lose the ride. `ride/resume.ts` keeps a small
+snapshot in localStorage (`trainerourdrive.rideState`: route name and length,
+distance, movingMs, energyJ, climbed, difficulty, status, and the recording's
+`startedAt` as its id) every 5 s while riding, on pause, and on `pagehide`.
+When the same route (same name, length within 1 %) is loaded again within 12 hours,
+the ride panel offers **Resume ride at X km** or **Discard**; with another route
+loaded it says which route to load. Not offered in a room (resuming is solo; rooms
+aren't rejoined). Test rides (`?start=`) aren't saved.
+
+- The **recording is the truth** for the numbers when it matches the snapshot
+  (saved every 30 s vs 5 s): resuming from the snapshot after a crash would make
+  the recorded distance jump across the gap, which Strava reads as a speed burst.
+  The snapshot's own numbers are used only when no recording exists yet.
+- `RideRecorder.continuing(rec)` reopens the same recording: no samples are invented
+  for the time away; it appears as a timer stop (a second after the last sample) and
+  a start when the rider presses Resume, so moving time stays right in the .FIT file.
+- `RideEngine.restore()` puts the engine back paused at that distance. Resuming
+  starts **paused**; **Start** (or pedalling, with auto start) re-sends the grade.
+- Video: the file can't survive a reload. The video picker asks for it again
+  (`ResumedVideoHint`) and the existing sync seeks to the resumed distance on start.
+- Limit: two tabs of one browser share the one saved ride and recording.
 
 ### .FIT export (pulled forward from M5)
 

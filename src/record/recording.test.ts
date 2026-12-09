@@ -98,3 +98,47 @@ describe('ride storage', () => {
     expect(saveRecording(new RideRecorder('x', 0).recording)).toBe(false);
   });
 });
+
+describe('RideRecorder.continuing', () => {
+  const totals = { movingMs: 0, climbed: 0 };
+  const earlier = () => {
+    const r = new RideRecorder('Route', 1_000_000);
+    r.add(1_001_000, data(10), totals);
+    r.add(1_002_000, data(20), totals);
+    return r.recording;
+  };
+
+  it('keeps the same recording and its samples, paused one second after the last', () => {
+    const rec = earlier();
+    const r = RideRecorder.continuing(rec);
+    expect(r.recording).toBe(rec);
+    expect(rec.startedAt).toBe(1_000_000);
+    expect(rec.samples).toHaveLength(2);
+    expect(rec.events).toEqual([
+      { t: 1_000_000, kind: 'start' },
+      { t: 1_003_000, kind: 'stop' },
+    ]);
+  });
+
+  it('invents no samples for the time away, and starts a new timer run on resume', () => {
+    const r = RideRecorder.continuing(earlier());
+    r.resume(1_600_000);
+    r.add(1_600_400, data(21), totals);
+    expect(r.recording.samples.map((s) => s.t)).toEqual([1_001_000, 1_002_000, 1_600_000]);
+    expect(r.recording.events.at(-1)).toEqual({ t: 1_600_000, kind: 'start' });
+  });
+
+  it('reopens a recording that had been ended or saved', () => {
+    const rec = earlier();
+    rec.ended = true;
+    rec.downloaded = true;
+    rec.cloudSaved = true;
+    RideRecorder.continuing(rec);
+    expect(rec).toMatchObject({ ended: false, downloaded: false, cloudSaved: false });
+  });
+
+  it('does not take a second sample in the last one\'s second', () => {
+    const r = RideRecorder.continuing(earlier());
+    expect(r.add(1_002_500, data(21), totals)).toBe(false);
+  });
+});

@@ -115,6 +115,7 @@ export function parseFecMessage(view: DataView): FecMessage | null {
           powerCalibrationRequired: (status & 0x1) !== 0,
           resistanceCalibrationRequired: (status & 0x2) !== 0,
           userConfigurationRequired: (status & 0x4) !== 0,
+          statusBits: status,
         },
       };
     }

@@ -4,14 +4,18 @@ import { demoRoute } from '@/route/demoRoute';
 import { MAX_GPX_BYTES, parseGpx } from '@/route/gpx';
 import { type Route, maxGrade } from '@/route/route';
 import {
+  discardSavedRide,
   downloadLastRide,
   finishRide,
   loadRoute,
   pauseRide,
+  resumeSavedRide,
   setDifficulty,
   startRide,
   wouldReplaceUnsavedRide,
 } from '@/ride/rideSession';
+import { type ResumeOffer, formatAgo, resumeOffer } from '@/ride/resume';
+import { useNow } from '@/hooks/useNow';
 import type { RideSnapshot } from '@/ride/rideEngine';
 import { useLive } from '@/store/live';
 import { lastRideUnsaved } from '@/record/recording';
@@ -35,6 +39,78 @@ export function formatTime(ms: number): string {
 
 const km = (m: number) => (m / 1000).toFixed(2);
 
+/**
+ * A ride that was in progress when the page was last closed: offered back once its route is
+ * loaded, or a pointer to the route when it isn't. Plain props, so it can be rendered as it is.
+ */
+export function ResumeOfferView({
+  offer,
+  now,
+  onResume,
+  onDiscard,
+}: {
+  offer: ResumeOffer | null;
+  now: number;
+  onResume(): void;
+  onDiscard(): void;
+}) {
+  if (!offer) return null;
+  const where = `${km(offer.distanceM)} km`;
+  const ago = formatAgo(now - offer.savedAt);
+  if (offer.kind === 'hint') {
+    return (
+      <div className="resume-offer" role="status">
+        <p className="small">
+          A ride on <strong>{offer.routeName}</strong> ({where}, {ago}) was in progress when this page last closed. Load
+          that route to resume it.
+        </p>
+        <div className="button-row">
+          <button type="button" className="btn btn--secondary" onClick={onDiscard}>
+            Discard
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="resume-offer resume-offer--ready" role="status">
+      <p>
+        <strong>Your ride was cut short.</strong> You were {where} into {offer.routeName}, {ago}.
+      </p>
+      <div className="button-row">
+        <button type="button" className="btn" onClick={onResume}>
+          Resume ride at {where}
+        </button>
+        <button type="button" className="btn btn--secondary" onClick={onDiscard}>
+          Discard
+        </button>
+      </div>
+      <p className="muted small">
+        It starts paused: connect the trainer, then press Resume or pedal. The recording carries on, and the time away
+        isn't counted.
+      </p>
+    </div>
+  );
+}
+
+function ResumeOfferPanel() {
+  const resumable = useRide((s) => s.resumable);
+  const route = useRide((s) => s.route);
+  const status = useRide((s) => s.ride?.status ?? null);
+  const inRoom = useRoom((s) => s.status !== 'idle');
+  const now = useNow(30_000);
+  return (
+    <ResumeOfferView
+      offer={resumeOffer(resumable, route, status, inRoom)}
+      now={now}
+      onResume={() => void resumeSavedRide()}
+      onDiscard={() => {
+        if (window.confirm('Discard this ride? What was recorded stays under Last ride, to download.')) discardSavedRide();
+      }}
+    />
+  );
+}
+
 export function RidePanel() {
   const route = useRide((s) => s.route);
   const ride = useRide((s) => s.ride);
@@ -50,6 +126,8 @@ export function RidePanel() {
         <h2 id="ride-title">Route ride</h2>
         {ride && <span className={`status status--${statusClass(ride.status)}`}>{STATUS_LABEL[ride.status]}</span>}
       </div>
+
+      <ResumeOfferPanel />
 
       {inRoom ? (
         <RoomGpx locked={rideInProgress(ride)} />
@@ -378,6 +456,7 @@ function RideControls({ ride }: { ride: RideSnapshot }) {
   const autoStart = useRide((s) => s.autoStart);
   const autoPaused = useRide((s) => s.autoPaused);
   const unsaved = useRide((s) => lastRideUnsaved(s.lastRide));
+  const resumedAtM = useRide((s) => s.resumedAtM);
   const inRoom = useRoom((s) => s.status === 'joined');
   const isHost = useRoom((s) => s.isHost);
   const hint = autoHint(ride.status, { connected, autoStart, autoPaused, inRoom, isHost, unsaved });
@@ -390,6 +469,11 @@ function RideControls({ ride }: { ride: RideSnapshot }) {
       {connected && trainer.control === null && (
         <p className="muted small">
           Read-only connection: the ride works, but the trainer won't follow the grade.
+        </p>
+      )}
+      {ride.status === 'paused' && resumedAtM !== null && (
+        <p className="small" role="status">
+          Resumed at {km(resumedAtM)} km after a reload.{connected ? '' : ' Connect the trainer to carry on.'}
         </p>
       )}
       {hint && <p className="small" role="status">{hint}</p>}

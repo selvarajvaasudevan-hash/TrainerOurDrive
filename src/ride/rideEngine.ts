@@ -85,6 +85,29 @@ export class RideEngine {
     this.state.trainerGrade = this.trainerGradeAt(d, 0);
   }
 
+  /**
+   * Puts a ride that hasn't started back where it was before a page reload: paused, at a
+   * standstill, with the saved totals. Ignored once the ride is under way.
+   */
+  restore(saved: { distance: number; movingMs: number; energyJ: number; climbed: number }): void {
+    if (this.state.status !== 'ready') return;
+    const d = Math.min(this.route.totalDistance, Math.max(0, saved.distance));
+    this.v = 0;
+    this.lastAt = null;
+    this.state = {
+      ...this.state,
+      status: 'paused',
+      distance: d,
+      speed: 0,
+      assist: 0,
+      movingMs: Math.max(0, saved.movingMs),
+      energyJ: Math.max(0, saved.energyJ),
+      climbed: Math.max(0, saved.climbed),
+      routeGrade: round1(gradeAt(this.route, d)),
+      trainerGrade: this.trainerGradeAt(d, 0),
+    };
+  }
+
   start(now: number): void {
     if (this.state.status !== 'ready' && this.state.status !== 'paused') return;
     this.state.status = 'riding';

@@ -74,6 +74,8 @@ export interface TrainerFeedback {
   powerCalibrationRequired: boolean;
   resistanceCalibrationRequired: boolean;
   userConfigurationRequired: boolean;
+  /** The raw status nibble (byte 6, bits 4-7): 1 power cal, 2 resistance cal, 4 user configuration. */
+  statusBits: number;
 }
 
 /** A byte buffer Web Bluetooth accepts for writes (backed by a plain ArrayBuffer). */

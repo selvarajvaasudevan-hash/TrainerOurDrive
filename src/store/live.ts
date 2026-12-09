@@ -137,7 +137,8 @@ const sameFeedback = (a: TrainerFeedback | null, b: TrainerFeedback): boolean =>
   a.targetPowerLimit === b.targetPowerLimit &&
   a.powerCalibrationRequired === b.powerCalibrationRequired &&
   a.resistanceCalibrationRequired === b.resistanceCalibrationRequired &&
-  a.userConfigurationRequired === b.userConfigurationRequired;
+  a.userConfigurationRequired === b.userConfigurationRequired &&
+  a.statusBits === b.statusBits;
 
 export const useLive = create<LiveState>()((set) => ({
   trainer: emptyTrainer,

@@ -20,6 +20,7 @@ import { useOverlay } from './overlay/overlayState';
 import { SatelliteMap } from './overlay/SatelliteMap';
 import { confirmStart, formatTime } from './RidePanel';
 import { RouteMapSwitch } from './RouteMapSwitch';
+import { SpinterraLogo } from './SpinterraLogo';
 
 /** Zoom level the map moves to when it starts following you (street level). */
 const FOLLOW_ZOOM = 15;
@@ -104,6 +105,7 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
       )}
 
       <div className="rv-actions">
+        <SpinterraLogo size={28} />
         <button type="button" className="btn btn--secondary" onClick={toggleHidden} title="Show or hide the overlay (O)">
           {hidden ? 'Show overlay' : 'Hide overlay'}
         </button>

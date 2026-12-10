@@ -332,7 +332,7 @@ function withHeaderAndCrc(data: Uint8Array): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-/** File name like "TrainerOurDrive_2026-11-23_1530_Demo-valley-climb.fit". */
+/** File name like "Spinterra_2026-11-23_1530_Demo-valley-climb.fit". */
 export function fitFileName(rec: Recording): string {
   const d = new Date(rec.startedAt);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -342,5 +342,5 @@ export function fitFileName(rec: Recording): string {
     .replace(/[^\w-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
-  return `TrainerOurDrive_${stamp}${name ? `_${name}` : ''}.fit`;
+  return `Spinterra_${stamp}${name ? `_${name}` : ''}.fit`;
 }

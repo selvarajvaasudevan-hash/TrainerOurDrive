@@ -1,6 +1,6 @@
 # Notices
 
-TrainerOurDrive is licensed under the GNU Affero General Public License v3.0
+Spinterra is licensed under the GNU Affero General Public License v3.0
 (see `LICENSE`). If you host a modified version, you must offer its source code
 to everyone who uses it (AGPL-3.0 section 13). The app links to the
 source via `VITE_SOURCE_URL`.
@@ -53,6 +53,8 @@ Used in milestone 3, in files that say so in a header comment:
 
 ### Libraries and data
 
+- [Font Awesome Free](https://fontawesome.com/license/free): the logo's "person-biking" icon
+  (CC BY 4.0), also drawn into the icon files in `public/`. Its JavaScript packages are MIT.
 - [Leaflet](https://leafletjs.com) (BSD-2-Clause) draws the route map.
 - Map tiles and data © [OpenStreetMap](https://www.openstreetmap.org/copyright)
   contributors (ODbL), credited on the map.

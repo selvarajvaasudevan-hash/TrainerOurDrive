@@ -16,6 +16,7 @@ import {
 } from '@/ride/rideSession';
 import { type ResumeOffer, formatAgo, resumeOffer } from '@/ride/resume';
 import { useNow } from '@/hooks/useNow';
+import { SpinterraLogo } from './SpinterraLogo';
 import type { RideSnapshot } from '@/ride/rideEngine';
 import { useLive } from '@/store/live';
 import { lastRideUnsaved } from '@/record/recording';
@@ -241,6 +242,12 @@ function RoutePicker({ locked, hasRoute }: { locked: boolean; hasRoute: boolean 
   if (locked) return null;
   return (
     <div className="ride-picker">
+      {!hasRoute && (
+        <div className="ride-picker__brand">
+          <SpinterraLogo variant="full" size={48} />
+          <p className="muted">Ride real roads indoors, with friends.</p>
+        </div>
+      )}
       {!hasRoute && (
         <p className="muted small">
           Load a GPX file (export one from Strava, Komoot, RideWithGPS or Garmin Connect) or try the demo route.

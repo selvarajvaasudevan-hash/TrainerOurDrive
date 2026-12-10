@@ -12,6 +12,9 @@ import { useRide } from './store/ride';
 describe('App', () => {
   it('renders both device cards and blank live tiles before anything connects', () => {
     const html = renderToString(<App />);
+    expect(html).toContain('Ride real roads indoors, with friends.');
+    // The old name may remain in link addresses (the repo URL), but never in text.
+    expect(html.replace(/<[^>]*>/g, ' ')).not.toMatch(/Trainer ?Our ?Drive|Milestone/i);
     expect(html).toContain('Smart trainer');
     expect(html).toContain('Heart rate strap');
     expect(html.match(/>Connect</g)).toHaveLength(2);

@@ -1,4 +1,4 @@
--- TrainerOurDrive M4: group rooms.
+-- Spinterra M4: group rooms.
 -- Run once in Supabase → SQL Editor → New query → paste → Run. Safe to re-run.
 --
 -- A room is a share code plus the route everyone rides. Live positions don't

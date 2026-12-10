@@ -1,4 +1,4 @@
--- TrainerOurDrive M5: accounts, profiles and saved rides.
+-- Spinterra M5: accounts, profiles and saved rides.
 -- Run once in Supabase → SQL Editor → New query → paste the SQL → Run. Safe to re-run.
 --
 -- Everything here is private to the signed-in rider: row-level security lets a

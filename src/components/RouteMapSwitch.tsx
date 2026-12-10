@@ -149,13 +149,8 @@ export function RouteMapSwitch(props: MapProps) {
     <div
       role="group"
       aria-label="Map view"
-      className="button-row"
       // In the full-screen view the buttons float at the top centre, clear of the overlay's columns.
-      style={
-        props.full
-          ? { position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 1150, display: 'flex', gap: 6 }
-          : undefined
-      }
+      className={props.full ? 'button-row rv-views' : 'button-row'}
     >
       {MODES.filter((m) => m.id !== 'video' || hasVideo).map((m) => (
         <button

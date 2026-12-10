@@ -1,4 +1,4 @@
-# TrainerOurDrive – Ride with Video (RLV): implementation brief
+# Spinterra – Ride with Video (RLV): implementation brief
 
 You are implementing a "ride with video" feature in this repo. Read this whole file first, then
 explore the code it names before changing anything. Work **one milestone at a time**: finish it,

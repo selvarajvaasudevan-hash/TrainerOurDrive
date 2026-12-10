@@ -150,7 +150,7 @@ describe('saved rides', () => {
     const { db, calls } = fakeDb();
     const ride = parseRide({ id: 'r1', route_name: 'Demo: valley climb', started_at: '2026-11-24T06:30:05.123Z', moving_ms: 1, distance_m: 1, fit_path: 'u/x.fit' })!;
     const file = await downloadRideFile(db, ride);
-    expect(file.filename).toMatch(/^TrainerOurDrive_2026-11-24_\d{4}_Demo-valley-climb\.fit$/);
+    expect(file.filename).toMatch(/^Spinterra_2026-11-24_\d{4}_Demo-valley-climb\.fit$/);
     await deleteRide(db, ride);
     expect(calls.deletedIds).toEqual(['r1']);
     expect(calls.removed).toEqual([['u/x.fit']]);

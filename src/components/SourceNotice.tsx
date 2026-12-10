@@ -10,7 +10,7 @@ export function SourceNotice() {
   return (
     <div className="source-notice small muted">
       <p>
-        TrainerOurDrive is free software under the GNU AGPL v3.{' '}
+        Spinterra is free software under the GNU AGPL v3.{' '}
         {SOURCE_URL ? (
           <a href={SOURCE_URL} target="_blank" rel="noreferrer">
             Source code

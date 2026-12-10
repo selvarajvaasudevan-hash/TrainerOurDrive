@@ -9,6 +9,7 @@ import { LiveTiles } from '@/components/LiveTiles';
 import { RidePanel } from '@/components/RidePanel';
 import { RideView } from '@/components/RideView';
 import { RoomCard } from '@/components/RoomCard';
+import { SpinterraLogo } from '@/components/SpinterraLogo';
 import { SupportBanner } from '@/components/SupportBanner';
 import { TrainerCard } from '@/components/TrainerCard';
 import { initAutoRide } from '@/ride/autoRide';
@@ -26,8 +27,10 @@ export function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1>TrainerOurDrive</h1>
-        <p className="muted">Milestone 5: accounts and saved rides, on top of group rooms</p>
+        <h1>
+          <SpinterraLogo variant="full" size={40} />
+        </h1>
+        <p className="muted">Ride real roads indoors, with friends.</p>
       </header>
 
       {(sim !== null || devStart !== null) && (

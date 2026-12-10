@@ -1,4 +1,4 @@
-# TrainerOurDrive
+# Spinterra
 
 A browser-based smart trainer app for riding with friends. No installs: open a
 link in Chrome or Edge and connect the trainer over Bluetooth.
@@ -262,8 +262,8 @@ Accounts are optional; skip this and everything else still works.
    It creates `profiles`, `rides` and a private `rides` storage bucket, with
    row-level security so each rider reaches only their own rows and files.
 2. **Authentication → URL Configuration**: set *Site URL* to your site
-   (`https://trainer-our-drive.vercel.app`) and add these *Redirect URLs*:
-   `https://trainer-our-drive.vercel.app/**` and `http://localhost:5173/**`.
+   (`https://www.spinterra.ca`) and add these *Redirect URLs*:
+   `https://www.spinterra.ca/**` and `http://localhost:5173/**`.
    Without them the emailed link can't bring the rider back to the app.
 3. **Authentication → Providers → Email** is on by default (magic link).
 4. **Email sending limits.** As far as I know, Supabase's built-in email sender

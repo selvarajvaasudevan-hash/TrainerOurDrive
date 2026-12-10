@@ -1,4 +1,4 @@
-# TrainerOurDrive: system design
+# Spinterra: system design
 
 A friends-only, Zwift-style group ride app that runs in the browser. Riders
 connect their own smart trainer, ride the same route in a shared room, and save

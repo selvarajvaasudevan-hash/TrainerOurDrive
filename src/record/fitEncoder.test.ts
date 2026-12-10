@@ -135,6 +135,6 @@ describe('encodeFit', () => {
 
   it('names the file after the date and route', () => {
     const rec = recording();
-    expect(fitFileName(rec)).toMatch(/^TrainerOurDrive_2026-11-2\d_\d{4}_Demo-valley-climb\.fit$/);
+    expect(fitFileName(rec)).toMatch(/^Spinterra_2026-11-2\d_\d{4}_Demo-valley-climb\.fit$/);
   });
 });

@@ -1,4 +1,4 @@
-import { SOURCE_URL } from '@/config';
+import { SOURCE_URL, SUPPORT_URL } from '@/config';
 import { SupportButton } from './SupportButton';
 
 /**
@@ -31,9 +31,11 @@ export function SourceNotice() {
         </a>{' '}
         (MIT). Map data © OpenStreetMap contributors.
       </p>
-      <p>
-        <SupportButton />
-      </p>
+      {SUPPORT_URL && (
+        <p>
+          <SupportButton />
+        </p>
+      )}
     </div>
   );
 }

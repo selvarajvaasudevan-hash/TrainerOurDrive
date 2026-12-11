@@ -132,10 +132,9 @@ export function PrivacyPage() {
 
       <h2>Tips</h2>
       <p>
-        The support buttons are ordinary links: nothing from Stripe or Ko-fi loads unless you click one. Tips are
-        processed by <a href="https://stripe.com/privacy">Stripe</a>, and by{' '}
-        <a href="https://more.ko-fi.com/privacy">Ko-fi</a> if you use it, under their own privacy policies. We don't see
-        your card details. They may share your name, email address and any message with us.
+        The support links are ordinary links to <a href="https://stripe.com/privacy">Stripe</a>: nothing from Stripe
+        loads unless you click one. Tips are processed by Stripe under its own privacy policy. We don't see your card
+        details. Stripe may share your name, email address and any message with us.
       </p>
 
       <h2>Deleting your data</h2>

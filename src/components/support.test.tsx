@@ -1,12 +1,126 @@
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { App } from '@/App';
-import { SUPPORT_URL } from '@/config';
-import { FinishBannerView } from './FinishBanner';
-import { STRIP_HIDE_MS, STRIP_KEY, SupportStrip, dismissStrip, stripDismissed } from './SupportStrip';
+import { supportUrlFrom } from '@/config';
+import type { RecordingSummary } from '@/record/recording';
+import type { RideSnapshot, RideStatus } from '@/ride/rideEngine';
+import type { FinishState } from '@/store/ride';
+import { mustKeepPage } from './supportLink';
+import { STRIP_HIDE_MS, STRIP_KEY, dismissStrip, stripDismissed } from './SupportStrip';
 import { ThanksToast, isThanksVisit, withoutThanks } from './ThanksToast';
 
+const URL_SET = 'https://pay.example.com/tip';
+const SAME_TAB = `href="${URL_SET}">`;
+const NEW_TAB = `href="${URL_SET}" target="_blank" rel="noopener noreferrer">`;
+
 const html = (el: React.ReactElement) => renderToString(el).replace(/<!-- -->/g, '');
+
+const summary = { routeName: 'Loop', distanceM: 1000, movingMs: 60000, avgSpeedKmh: 30, avgPowerW: 150, climbedM: 5 };
+const done: FinishState = { phase: 'done', summary, endsAt: 0 };
+const ride = (status: RideStatus) => ({ status }) as RideSnapshot;
+const recorded = (saved: Partial<RecordingSummary> = {}) =>
+  ({ samples: 600, downloaded: false, cloudSaved: false, ...saved }) as RecordingSummary;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.resetModules();
+});
+
+/**
+ * The app as built with this VITE_SUPPORT_URL, with the ride store as given.
+ * A server render reads a store's initial state, so that is what gets set.
+ */
+async function build(url: string, state: object = {}) {
+  vi.stubEnv('VITE_SUPPORT_URL', url);
+  vi.resetModules();
+  const { useRide } = await import('@/store/ride');
+  Object.assign(useRide.getInitialState(), state);
+  const { App } = await import('@/App');
+  const { SiteFooter } = await import('./SiteFooter');
+  const { SourceNotice } = await import('./SourceNotice');
+  const { SupportStrip } = await import('./SupportStrip');
+  const { FinishBannerView } = await import('./FinishBanner');
+  return {
+    app: html(<App />),
+    footer: html(<SiteFooter />),
+    about: html(<SourceNotice />),
+    strip: html(<SupportStrip />),
+    finish: html(<FinishBannerView finish={done} now={0} />),
+    approaching: html(<FinishBannerView finish={{ phase: 'approaching', remainingM: 100 }} now={0} />),
+  };
+}
+
+describe('VITE_SUPPORT_URL', () => {
+  it.each([
+    ['missing', undefined],
+    ['empty', ''],
+    ['blank', '   '],
+    ['http', 'http://pay.example.com/tip'],
+    ['without a scheme', 'pay.example.com/tip'],
+    ['a script', 'javascript:alert(1)'],
+    ['only a scheme', 'https://'],
+  ])('gives no support link when %s', (_, value) => {
+    expect(supportUrlFrom(value)).toBeNull();
+  });
+
+  it('is used when it is an https URL', () => {
+    expect(supportUrlFrom(URL_SET)).toBe(URL_SET);
+    expect(supportUrlFrom(` ${URL_SET}\n`)).toBe(URL_SET);
+  });
+
+  it.each(['', 'http://pay.example.com/tip'])('hides all support UI when it is "%s"', async (url) => {
+    const ui = await build(url);
+    for (const part of [ui.app, ui.footer, ui.about, ui.finish]) {
+      expect(part).not.toMatch(/Support Spinterra<\/a>|support-button|support-strip|A tip keeps it running/);
+    }
+    expect(ui.strip).toBe('');
+    // The rest is still there.
+    expect(ui.footer).toContain('href="/privacy"');
+    expect(ui.finish).toContain('Ride complete');
+  });
+
+  it('shows all of it for an https URL', async () => {
+    const ui = await build(URL_SET);
+    expect(ui.footer).toContain('class="support-button"');
+    expect(ui.about).toContain('class="support-button"');
+    expect(ui.strip).toContain('Spinterra is free and ad-free. Enjoying it?');
+    expect(ui.finish).toContain('Nice ride! Spinterra is free. A tip keeps it running.');
+    expect(ui.app.indexOf('support-strip')).toBeGreaterThan(-1);
+    expect(ui.app.indexOf('support-strip')).toBeLessThan(ui.app.indexOf('app-header'));
+    expect(ui.approaching).not.toMatch(/tip|Support/i);
+  });
+});
+
+describe('where support links open', () => {
+  it('uses the same tab for the strip, footer and About, and a new one for the finish banner', async () => {
+    const ui = await build(URL_SET);
+    for (const part of [ui.strip, ui.footer, ui.about]) {
+      expect(part).toContain(SAME_TAB);
+      expect(part).not.toContain(NEW_TAB);
+    }
+    expect(ui.finish).toContain(NEW_TAB);
+  });
+
+  it.each([
+    ['riding', { ride: ride('riding') }],
+    ['paused', { ride: ride('paused') }],
+    ['on the finish banner', { ride: ride('finished'), finish: done }],
+    ['finished and not yet saved', { ride: ride('finished'), lastRide: recorded() }],
+  ])('uses a new tab while a ride is %s', async (_, state) => {
+    const ui = await build(URL_SET, state);
+    for (const part of [ui.strip, ui.footer, ui.about, ui.finish]) expect(part).toContain(NEW_TAB);
+  });
+
+  it('uses the same tab again once there is nothing to lose', () => {
+    const nothing = { ride: null, finish: null, lastRide: null };
+    expect(mustKeepPage(nothing)).toBe(false);
+    // A route loaded but not started, even with an old unsaved ride kept in the browser.
+    expect(mustKeepPage({ ...nothing, ride: ride('ready'), lastRide: recorded() })).toBe(false);
+    for (const saved of [{ downloaded: true }, { cloudSaved: true }]) {
+      expect(mustKeepPage({ ...nothing, ride: ride('finished'), lastRide: recorded(saved) })).toBe(false);
+    }
+  });
+});
 
 function fakeStorage() {
   const items = new Map<string, string>();
@@ -18,25 +132,14 @@ function fakeStorage() {
   return items;
 }
 
-afterEach(() => vi.unstubAllGlobals());
-
 describe('support strip', () => {
-  it('is at the top of the home page, linking to the tip page in a new tab', () => {
-    const page = html(<App />);
-    expect(page.indexOf('support-strip')).toBeGreaterThan(-1);
-    expect(page.indexOf('support-strip')).toBeLessThan(page.indexOf('app-header'));
-    const strip = html(<SupportStrip />);
-    expect(strip).toContain('Spinterra is free and ad-free. Enjoying it?');
-    expect(strip).toContain(`href="${SUPPORT_URL}" target="_blank" rel="noopener"`);
-  });
-
-  it('stays hidden for 30 days once closed', () => {
+  it('stays hidden for 30 days once closed', async () => {
     const items = fakeStorage();
     const now = Date.now();
     expect(stripDismissed(now)).toBe(false);
     dismissStrip(now);
     expect(items.get(STRIP_KEY)).toBe(String(now + STRIP_HIDE_MS));
-    expect(html(<SupportStrip />)).toBe('');
+    expect((await build(URL_SET)).strip).toBe('');
     expect(stripDismissed(now + STRIP_HIDE_MS - 1)).toBe(true);
     expect(stripDismissed(now + STRIP_HIDE_MS)).toBe(false);
   });
@@ -48,21 +151,6 @@ describe('support strip', () => {
     vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
     expect(() => dismissStrip()).not.toThrow();
     expect(stripDismissed()).toBe(false);
-  });
-});
-
-describe('finish banner', () => {
-  const summary = { routeName: 'Loop', distanceM: 1000, movingMs: 60000, avgSpeedKmh: 30, avgPowerW: 150, climbedM: 5 };
-
-  it('asks for a tip once the ride is over', () => {
-    const done = html(<FinishBannerView finish={{ phase: 'done', summary, endsAt: 0 }} now={0} />);
-    expect(done).toContain('Nice ride! Spinterra is free. A tip keeps it running.');
-    expect(done).toContain(`href="${SUPPORT_URL}" target="_blank" rel="noopener"`);
-  });
-
-  it('never asks while still riding', () => {
-    const approaching = html(<FinishBannerView finish={{ phase: 'approaching', remainingM: 100 }} now={0} />);
-    expect(approaching).not.toMatch(/tip|Support/i);
   });
 });
 

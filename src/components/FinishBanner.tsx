@@ -2,6 +2,7 @@ import { SUPPORT_URL } from '@/config';
 import { useNow } from '@/hooks/useNow';
 import { finishRide } from '@/ride/rideSession';
 import { type FinishState, useRide } from '@/store/ride';
+import { NEW_TAB } from './supportLink';
 
 function duration(ms: number): string {
   const s = Math.floor(ms / 1000);
@@ -69,13 +70,15 @@ export function FinishBannerView({ finish, now, floating = false }: { finish: Fi
       <button type="button" className="btn" onClick={finishRide}>
         Stop now
       </button>
-      {/* Only once the ride is over. A new tab, so the trainer stays connected. */}
-      <p className="small muted">
-        Nice ride! Spinterra is free. A tip keeps it running.{' '}
-        <a href={SUPPORT_URL} target="_blank" rel="noopener">
-          <span aria-hidden="true">☕ </span>Support
-        </a>
-      </p>
+      {/* Only once the ride is over. Always a new tab, so the trainer stays connected. */}
+      {SUPPORT_URL && (
+        <p className="small muted">
+          Nice ride! Spinterra is free. A tip keeps it running.{' '}
+          <a href={SUPPORT_URL} {...NEW_TAB}>
+            <span aria-hidden="true">☕ </span>Support
+          </a>
+        </p>
+      )}
     </section>
   );
 }

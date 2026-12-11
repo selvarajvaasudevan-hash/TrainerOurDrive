@@ -1,4 +1,4 @@
-import { BUSINESS_LINE, CONTACT_EMAIL, KOFI_URL, SOURCE_URL, SUPPORT_URL } from '@/config';
+import { BUSINESS_LINE, CONTACT_EMAIL, SOURCE_URL } from '@/config';
 import type { RideStatus } from '@/ride/rideEngine';
 import { SupportButton } from './SupportButton';
 
@@ -28,14 +28,6 @@ export function SiteFooter({ newTab = false }: { newTab?: boolean }) {
         )}
       </nav>
       <SupportButton />
-      {/* Not when the button already goes to Ko-fi. */}
-      {SUPPORT_URL !== KOFI_URL && (
-        <p>
-          <a href={KOFI_URL} target="_blank" rel="noopener">
-            or support on Ko-fi
-          </a>
-        </p>
-      )}
     </footer>
   );
 }

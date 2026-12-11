@@ -37,7 +37,7 @@ export function TermsPage() {
 
       <h2>Supporter tips</h2>
       <p>
-        Tips sent through Stripe or Ko-fi are voluntary and non-refundable, except where the law requires a refund. A
+        Tips sent through Stripe are voluntary and non-refundable, except where the law requires a refund. A
         tip doesn't buy extra features or a service.
       </p>
 

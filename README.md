@@ -340,8 +340,8 @@ tests/fixtures/       Test data (sample_loop.gpx, a made-up video-sync GPX)
 
 ## Support
 
-Spinterra is free. If you'd like to chip in, you can
-[support it on Ko-fi](https://ko-fi.com/spinterra).
+Spinterra is free. If you'd like to chip in, use the **Support Spinterra** button on
+[spinterra.ca](https://www.spinterra.ca).
 
 Questions, or a request to delete your data: <support@spinterra.ca>.
 

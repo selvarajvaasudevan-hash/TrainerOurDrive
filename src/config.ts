@@ -23,26 +23,23 @@ export function mapTilerKey(): string | null {
 export const BUSINESS_LINE = 'Spinterra is a product of Vaasu Software Solutions, Halifax, Nova Scotia, Canada';
 /** Where people write, including to have their data deleted. */
 export const CONTACT_EMAIL = 'support@spinterra.ca';
-/** The Ko-fi page, the other way to tip. */
-export const KOFI_URL = 'https://ko-fi.com/spinterra';
-
-/** The tip page to use for a VITE_SUPPORT_URL value: the value if it's an https URL, otherwise Ko-fi. */
-export function supportUrlFrom(value: string | undefined): string {
+/** The tip page for a VITE_SUPPORT_URL value: the value if it's an https URL, otherwise null. */
+export function supportUrlFrom(value: string | undefined): string | null {
   const url = value?.trim() ?? '';
   try {
-    return new URL(url).protocol === 'https:' ? url : KOFI_URL;
+    return new URL(url).protocol === 'https:' ? url : null;
   } catch {
-    return KOFI_URL;
+    return null;
   }
 }
 
 /**
- * Where the support buttons go. Set VITE_SUPPORT_URL in the Vercel project
- * settings; without it they go to Ko-fi. Plain links only: no payment script is
- * loaded. To show the thank-you message, have the payment page redirect to
- * https://www.spinterra.ca/?thanks=1.
+ * Where the support links go, from VITE_SUPPORT_URL in the Vercel project
+ * settings. Null without it, which hides every request for support. Plain links
+ * only: no payment script is loaded. To show the thank-you message, have the
+ * payment page redirect to https://www.spinterra.ca/?thanks=1.
  */
-export const SUPPORT_URL: string = supportUrlFrom(import.meta.env.VITE_SUPPORT_URL);
+export const SUPPORT_URL: string | null = supportUrlFrom(import.meta.env.VITE_SUPPORT_URL);
 
 /** Readings older than this are shown as "--". */
 export const STALE_AFTER_MS = 3000;

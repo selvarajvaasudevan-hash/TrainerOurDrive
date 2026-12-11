@@ -53,8 +53,9 @@ Used in milestone 3, in files that say so in a header comment:
 
 ### Libraries and data
 
-- [Font Awesome Free](https://fontawesome.com/license/free): the logo's "person-biking" icon
-  (CC BY 4.0), also drawn into the icon files in `public/`. Its JavaScript packages are MIT.
+- [Font Awesome Free](https://fontawesome.com/license/free): the logo's "person-biking" icon,
+  also drawn into the icon files in `public/`, and the "mug-hot" icon on the support links
+  (CC BY 4.0). Its JavaScript packages are MIT.
 - [Leaflet](https://leafletjs.com) (BSD-2-Clause) draws the route map.
 - Map tiles and data © [OpenStreetMap](https://www.openstreetmap.org/copyright)
   contributors (ODbL), credited on the map.

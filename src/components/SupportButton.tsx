@@ -1,4 +1,5 @@
 import { SUPPORT_URL } from '@/config';
+import { SupportIcon } from './SupportIcon';
 import { useSupportLinkTarget } from './supportLink';
 
 /**
@@ -10,7 +11,8 @@ export function SupportButton() {
   if (!SUPPORT_URL) return null;
   return (
     <a className="support-button" href={SUPPORT_URL} {...target}>
-      <span aria-hidden="true">☕ </span>Support Spinterra
+      <SupportIcon />
+      Support Spinterra
     </a>
   );
 }

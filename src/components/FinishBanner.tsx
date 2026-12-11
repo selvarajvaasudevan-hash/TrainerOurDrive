@@ -2,6 +2,7 @@ import { SUPPORT_URL } from '@/config';
 import { useNow } from '@/hooks/useNow';
 import { finishRide } from '@/ride/rideSession';
 import { type FinishState, useRide } from '@/store/ride';
+import { SupportIcon } from './SupportIcon';
 import { NEW_TAB } from './supportLink';
 
 function duration(ms: number): string {
@@ -75,7 +76,8 @@ export function FinishBannerView({ finish, now, floating = false }: { finish: Fi
         <p className="small muted">
           Nice ride! Spinterra is free. A tip keeps it running.{' '}
           <a href={SUPPORT_URL} {...NEW_TAB}>
-            <span aria-hidden="true">☕ </span>Support
+            <SupportIcon />
+            Support
           </a>
         </p>
       )}

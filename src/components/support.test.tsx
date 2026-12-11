@@ -164,6 +164,18 @@ describe('support strip', () => {
   });
 });
 
+describe('support icon', () => {
+  it('is the same decorative mug in every support link', async () => {
+    const ui = await build(URL_SET);
+    for (const part of [ui.strip, ui.footer, ui.about, ui.finish]) {
+      const icons = part.match(/<svg[^>]*data-icon="mug-hot"[^>]*>/g);
+      expect(icons).toHaveLength(1);
+      expect(icons![0]).toContain('aria-hidden="true"');
+      expect(icons![0]).toContain('support-icon');
+    }
+  });
+});
+
 describe('thank-you message', () => {
   it('shows only for ?thanks=1', () => {
     expect(isThanksVisit('?thanks=1')).toBe(true);

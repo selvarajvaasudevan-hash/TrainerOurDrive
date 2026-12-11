@@ -121,6 +121,16 @@ a {
   text-decoration: none;
 }
 
+/* Font Awesome sizes it to the text (1em) and lines it up with it. */
+.support-icon {
+  margin-right: 0.4em;
+  color: var(--accent);
+}
+
+.support-button .support-icon {
+  color: inherit;
+}
+
 .support-strip {
   padding: 4px 12px;
   border: 1px solid var(--border);

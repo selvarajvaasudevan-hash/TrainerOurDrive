@@ -1,4 +1,5 @@
 import { SUPPORT_URL } from '@/config';
+import { SupportIcon } from './SupportIcon';
 import { useSupportLinkTarget } from './supportLink';
 
 /** Where earlier versions remembered that the strip had been closed. */
@@ -28,7 +29,8 @@ export function SupportStrip() {
         <span className="support-strip__wide">Spinterra is free and ad-free. Enjoying it?</span>
         <span className="support-strip__narrow">Enjoying Spinterra?</span>{' '}
         <a href={SUPPORT_URL} {...target}>
-          <span aria-hidden="true">☕ </span>Support<span className="support-strip__wide"> Spinterra</span>
+          <SupportIcon />
+          Support<span className="support-strip__wide"> Spinterra</span>
         </a>
       </p>
     </aside>

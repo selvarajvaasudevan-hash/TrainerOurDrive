@@ -3,7 +3,7 @@ import { SiteFooter } from '@/components/SiteFooter';
 import { SpinterraLogo } from '@/components/SpinterraLogo';
 
 /** Shown on both pages until they're no longer drafts. Change it whenever their text changes. */
-export const LEGAL_UPDATED = '10 December 2026';
+export const LEGAL_UPDATED = '11 December 2026';
 
 export function LegalLayout({ title, children }: { title: string; children: ReactNode }) {
   return (

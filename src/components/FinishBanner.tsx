@@ -1,3 +1,4 @@
+import { SUPPORT_URL } from '@/config';
 import { useNow } from '@/hooks/useNow';
 import { finishRide } from '@/ride/rideSession';
 import { type FinishState, useRide } from '@/store/ride';
@@ -68,6 +69,13 @@ export function FinishBannerView({ finish, now, floating = false }: { finish: Fi
       <button type="button" className="btn" onClick={finishRide}>
         Stop now
       </button>
+      {/* Only once the ride is over. A new tab, so the trainer stays connected. */}
+      <p className="small muted">
+        Nice ride! Spinterra is free. A tip keeps it running.{' '}
+        <a href={SUPPORT_URL} target="_blank" rel="noopener">
+          <span aria-hidden="true">☕ </span>Support
+        </a>
+      </p>
     </section>
   );
 }

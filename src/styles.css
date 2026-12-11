@@ -110,7 +110,7 @@ a {
   gap: 4px 16px;
 }
 
-.kofi-button {
+.support-button {
   display: inline-block;
   margin-top: 6px;
   padding: 6px 12px;
@@ -119,6 +119,53 @@ a {
   color: var(--accent-text);
   font-weight: 600;
   text-decoration: none;
+}
+
+.support-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.support-strip p {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+}
+
+.support-strip a {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.support-strip__close {
+  flex: none;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+  font-weight: 600;
+  text-align: center;
 }
 
 .legal h2 {

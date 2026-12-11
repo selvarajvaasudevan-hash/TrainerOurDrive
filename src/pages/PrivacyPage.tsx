@@ -31,6 +31,7 @@ export function PrivacyPage() {
           heart rate;
         </li>
         <li>where you got to in an unfinished ride, so you can resume it after a reload;</li>
+        <li>if you close the support message at the top of the page, the date it can show again;</li>
         <li>if you sign in, the token that keeps you signed in.</li>
       </ul>
       <p>
@@ -131,9 +132,10 @@ export function PrivacyPage() {
 
       <h2>Tips</h2>
       <p>
-        The support button is an ordinary link to Ko-fi: nothing from Ko-fi loads unless you click it. If you choose to
-        send a tip, Ko-fi and its payment processors handle the payment under their own privacy policies. We don't receive
-        your card details. Ko-fi may share your name, message and email address with us.
+        The support buttons are ordinary links: nothing from Stripe or Ko-fi loads unless you click one. Tips are
+        processed by <a href="https://stripe.com/privacy">Stripe</a>, and by{' '}
+        <a href="https://more.ko-fi.com/privacy">Ko-fi</a> if you use it, under their own privacy policies. We don't see
+        your card details. They may share your name, email address and any message with us.
       </p>
 
       <h2>Deleting your data</h2>

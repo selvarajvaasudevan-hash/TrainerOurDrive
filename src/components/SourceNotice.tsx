@@ -1,5 +1,5 @@
 import { SOURCE_URL } from '@/config';
-import { KofiButton } from './KofiButton';
+import { SupportButton } from './SupportButton';
 
 /**
  * License and source link, shown inside the Diagnostics panel. Don't remove
@@ -32,7 +32,7 @@ export function SourceNotice() {
         (MIT). Map data © OpenStreetMap contributors.
       </p>
       <p>
-        <KofiButton />
+        <SupportButton />
       </p>
     </div>
   );

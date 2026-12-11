@@ -12,6 +12,8 @@ import { RoomCard } from '@/components/RoomCard';
 import { SpinterraLogo } from '@/components/SpinterraLogo';
 import { SiteFooter, footerVisible } from '@/components/SiteFooter';
 import { SupportBanner } from '@/components/SupportBanner';
+import { SupportStrip } from '@/components/SupportStrip';
+import { ThanksToast } from '@/components/ThanksToast';
 import { TrainerCard } from '@/components/TrainerCard';
 import { initAutoRide } from '@/ride/autoRide';
 import { initSimRider, simWatts } from '@/dev/simRider';
@@ -29,6 +31,9 @@ export function App() {
 
   return (
     <div className="app">
+      {/* Like the footer, not behind the ride view or during a ride. */}
+      {footer && <SupportStrip />}
+      <ThanksToast />
       <header className="app-header">
         <h1>
           <SpinterraLogo variant="full" size={40} />

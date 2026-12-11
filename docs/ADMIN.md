@@ -5,7 +5,8 @@ For whoever runs the site. The privacy policy promises that an account is delete
 
 ## Delete a user's account
 
-Check that the request came from the account's own email address.
+Requests arrive at support@spinterra.ca. Check that the request came from the account's own
+email address.
 
 **Order matters: ride files first, then the user.** Deleting the user removes their `profiles`
 and `rides` rows automatically, but **not** their files in storage.

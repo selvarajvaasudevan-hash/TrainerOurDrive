@@ -341,6 +341,8 @@ tests/fixtures/       Test data (DE_Arnbach.gpx, a video-sync GPX; its video sta
 Spinterra is free. If you'd like to chip in, you can
 [support it on Ko-fi](https://ko-fi.com/spinterra).
 
+Questions, or a request to delete your data: <support@spinterra.ca>.
+
 ## License
 
 GNU AGPL v3.0. The Bluetooth layer is adapted from

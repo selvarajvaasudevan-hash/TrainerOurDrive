@@ -1,4 +1,4 @@
-import { BUSINESS_LINE, CONTACT_EMAIL, KOFI_URL, SOURCE_URL } from '@/config';
+import { BUSINESS_LINE, CONTACT_EMAIL, SOURCE_URL } from '@/config';
 import type { RideStatus } from '@/ride/rideEngine';
 import { KofiButton } from './KofiButton';
 
@@ -26,9 +26,6 @@ export function SiteFooter({ newTab = false }: { newTab?: boolean }) {
             Source code (AGPL-3.0)
           </a>
         )}
-        <a href={KOFI_URL} target="_blank" rel="noopener">
-          Support on Ko-fi
-        </a>
       </nav>
       <KofiButton />
     </footer>

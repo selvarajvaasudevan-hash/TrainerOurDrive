@@ -26,10 +26,13 @@ describe('site footer', () => {
   it('names the business, the contact address and both pages', () => {
     const html = renderToString(<SiteFooter />);
     expect(html).toContain('Spinterra is a product of Vaasu Software Solutions, Halifax, Nova Scotia, Canada');
+    expect(CONTACT_EMAIL).toBe('support@spinterra.ca');
     expect(html).toContain(`href="mailto:${CONTACT_EMAIL}"`);
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('href="/terms"');
-    expect(html).toContain('Support on Ko-fi');
+    // Ko-fi is the button alone, not a text link as well.
+    expect(html).not.toContain('Support on Ko-fi');
+    expect(html.match(/ko-fi\.com/g)).toHaveLength(1);
   });
 
   it('is on the app page, with links that leave the app (and its trainer connection) open', () => {

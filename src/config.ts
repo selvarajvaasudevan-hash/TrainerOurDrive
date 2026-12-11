@@ -22,7 +22,7 @@ export function mapTilerKey(): string | null {
 /** The business behind the site, shown in the footer and on the Privacy and Terms pages. */
 export const BUSINESS_LINE = 'Spinterra is a product of Vaasu Software Solutions, Halifax, Nova Scotia, Canada';
 /** Where people write, including to have their data deleted. */
-export const CONTACT_EMAIL = 'selvaraj.vaasudevan@gmail.com';
+export const CONTACT_EMAIL = 'support@spinterra.ca';
 /** The Ko-fi page for tips. A plain link: no Ko-fi script is loaded. */
 export const KOFI_URL = 'https://ko-fi.com/spinterra';
 

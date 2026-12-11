@@ -52,7 +52,7 @@ describe('physics', () => {
   });
 });
 
-describe('physics: slow, steep climbs (DE_Arnbach 10–14 %, 91 kg)', () => {
+describe('physics: slow, steep climbs (10–14 %, 91 kg)', () => {
   const heavy = physicsParams(82, 9);
   const DT = 0.1;
 

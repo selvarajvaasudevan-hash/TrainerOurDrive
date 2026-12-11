@@ -1,6 +1,6 @@
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import arnbachGpx from '../../tests/fixtures/DE_Arnbach.gpx?raw';
+import loopGpx from '../../tests/fixtures/sample_loop.gpx?raw';
 import { demoRoute } from '@/route/demoRoute';
 import { parseGpx } from '@/route/gpx';
 import { buildRoute } from '@/route/route';
@@ -15,19 +15,19 @@ import { ElevationProfile } from './ElevationProfile';
 import { OTHER_COLORS, SELF_COLOR, STALE_COLOR, hashString, riderColor } from './riderColors';
 import { RouteMapSwitch } from './RouteMapSwitch';
 
-const arnbach = parseGpx(arnbachGpx);
+const sampleLoop = parseGpx(loopGpx);
 
 describe('choosing which times a video follows', () => {
   it('uses sync:videoTime when the video is the right length (within 2 %)', () => {
-    expect(pickVideoTimes(arnbach, 1668)).toMatchObject({ source: 'sync' });
-    expect(pickVideoTimes(arnbach, 1668 * 1.019)).toMatchObject({ source: 'sync' });
-    expect(pickVideoTimes(arnbach, 1668 * 0.981)).toMatchObject({ source: 'sync' });
+    expect(pickVideoTimes(sampleLoop, 1620)).toMatchObject({ source: 'sync' });
+    expect(pickVideoTimes(sampleLoop, 1620 * 1.019)).toMatchObject({ source: 'sync' });
+    expect(pickVideoTimes(sampleLoop, 1620 * 0.981)).toMatchObject({ source: 'sync' });
   });
 
   it('refuses a video of the wrong length with a message naming both lengths', () => {
-    const r = pickVideoTimes(arnbach, 1300);
-    expect('error' in r && r.error).toMatch(/21:40 long.*27:48 video/);
-    expect(pickVideoTimes(arnbach, Number.NaN)).toHaveProperty('error');
+    const r = pickVideoTimes(sampleLoop, 1300);
+    expect('error' in r && r.error).toMatch(/21:40 long.*27:00 video/);
+    expect(pickVideoTimes(sampleLoop, Number.NaN)).toHaveProperty('error');
   });
 
   it('falls back to recorded <time> only when the video matches the recording', () => {
@@ -46,11 +46,11 @@ describe('choosing which times a video follows', () => {
       { lat: 0, lon: 0, ele: 0, time: 0 },
       { lat: 0, lon: 0.001, ele: 0, time: 60_000 },
     ]);
-    expect(hasVideoTiming(arnbach)).toBe(true);
+    expect(hasVideoTiming(sampleLoop)).toBe(true);
     expect(hasVideoTiming(recorded)).toBe(false);
     expect(hasVideoTiming(demoRoute())).toBe(false);
     expect(canAddRecordedVideo(recorded)).toBe(true);
-    expect(canAddRecordedVideo(arnbach)).toBe(false); // has its own timing
+    expect(canAddRecordedVideo(sampleLoop)).toBe(false); // has its own timing
     expect(canAddRecordedVideo(demoRoute())).toBe(false); // nothing to line up with
     const file = new File([new Uint8Array(4)], 'ride.mp4');
     expect(videoModeAvailable(recorded, null)).toBe(false);
@@ -59,15 +59,15 @@ describe('choosing which times a video follows', () => {
   });
 
   it('identifies a route by name, point count and length, so a reloaded GPX finds its video', () => {
-    expect(routeVideoKey(arnbach)).toBe(routeVideoKey(parseGpx(arnbachGpx)));
-    expect(routeVideoKey(arnbach)).toMatch(/^DE_Arnbach\|838\|11697$/);
+    expect(routeVideoKey(sampleLoop)).toBe(routeVideoKey(parseGpx(loopGpx)));
+    expect(routeVideoKey(sampleLoop)).toMatch(/^sample_loop\|840\|11700$/);
   });
 });
 
 describe('the Video view in the view switch', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  const props = (route = arnbach) => ({ route, distance: 0, riding: false, others: [] });
+  const props = (route = sampleLoop) => ({ route, distance: 0, riding: false, others: [] });
 
   it('offers Video only for routes with video timing', () => {
     expect(renderToString(<RouteMapSwitch {...props()} />)).toContain('>Video<');
@@ -108,7 +108,7 @@ describe('rider pointers on the elevation strip', () => {
   it('labels each other rider with their name and gap, in their own colour', () => {
     const html = renderToString(
       <ElevationProfile
-        route={arnbach}
+        route={sampleLoop}
         distance={1000}
         mySpeed={10}
         others={[
@@ -132,7 +132,7 @@ describe('rider pointers on the elevation strip', () => {
 
 describe('km ticks on the elevation strip', () => {
   it('draws a tick for each distance marker, labelled without the "(x km)"', () => {
-    const html = renderToString(<ElevationProfile route={arnbach} distance={0} />);
+    const html = renderToString(<ElevationProfile route={sampleLoop} distance={0} />);
     expect(html.match(/class="profile__tick"/g)).toHaveLength(13);
     expect(html).toContain('>1 km<');
     expect(html).toContain('>11 km<');

@@ -72,3 +72,16 @@ Delete one room sooner, when someone asks (their six-character room code):
 ```sql
 delete from public.rooms where code = 'ABC234';
 ```
+
+## Supabase Security Advisor
+
+After running `supabase/migrations/20261210120000_rooms_tighten.sql`, these warnings are
+expected and need no change:
+
+- **`public.get_room` is `SECURITY DEFINER` and executable by `anon` / `authenticated`.**
+  Intentional: it's how a rider joins a room by code, including without an account. It
+  returns only the route name and route of the one room whose exact code is given, for 14
+  days. The table itself can't be read. Making it `SECURITY INVOKER` would mean letting
+  everyone read the table.
+- **Leaked password protection is disabled.** Not applicable: sign-in is by emailed link
+  only, so there are no passwords. If password sign-in is ever added, turn it on first.

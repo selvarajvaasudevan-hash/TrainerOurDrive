@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import arnbachGpx from '../../tests/fixtures/DE_Arnbach.gpx?raw';
+import loopGpx from '../../tests/fixtures/sample_loop.gpx?raw';
 import { parseGpx } from '@/route/gpx';
 import { buildRoute } from '@/route/route';
 import { buildVideoIndex, slopeAt, videoTimeAt } from '@/route/videoIndex';
@@ -112,13 +112,13 @@ describe('VideoSync', () => {
   });
 });
 
-describe('VideoSync on DE_Arnbach, simulated', () => {
+describe('VideoSync on sample_loop, simulated', () => {
   /**
    * A video player that plays at the commanded rate and takes 150 ms to complete a seek, ridden
    * by a rider whose speed changes (sprints, a stop, a climb crawl), at 60 frames a second.
    */
   function ride(speedAt: (t: number) => number, seconds: number) {
-    const r = parseGpx(arnbachGpx);
+    const r = parseGpx(loopGpx);
     const ix = buildVideoIndex(r, r.videoTimes)!;
     const sync = new VideoSync(ix);
     let distance = 300;
@@ -137,7 +137,7 @@ describe('VideoSync on DE_Arnbach, simulated', () => {
         video = seekTarget;
         seekDoneAt = -1;
       }
-      const c = sync.update({ now, distance, speed, riding: true, actual: video, seeking, duration: 1668 });
+      const c = sync.update({ now, distance, speed, riding: true, actual: video, seeking, duration: 1620 });
       if (c.seekTo !== null) {
         seeks++;
         seekTarget = c.seekTo;

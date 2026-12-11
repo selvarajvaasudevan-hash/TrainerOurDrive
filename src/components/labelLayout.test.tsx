@@ -1,6 +1,6 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import arnbachGpx from '../../tests/fixtures/DE_Arnbach.gpx?raw';
+import loopGpx from '../../tests/fixtures/sample_loop.gpx?raw';
 import { parseGpx } from '@/route/gpx';
 import { ElevationProfile } from './ElevationProfile';
 import { layoutLabels } from './labelLayout';
@@ -65,9 +65,9 @@ describe('layoutLabels', () => {
   });
 });
 
-describe('labels on the DE_Arnbach profile', () => {
-  const arnbach = parseGpx(arnbachGpx);
-  const html = renderToString(<ElevationProfile route={arnbach} distance={0} />);
+describe('labels on the sample_loop profile', () => {
+  const sampleLoop = parseGpx(loopGpx);
+  const html = renderToString(<ElevationProfile route={sampleLoop} distance={0} />);
   const lefts = (cls: string) =>
     // String.raw: in a plain template string "\d" would lose its backslash.
     Array.from(html.matchAll(new RegExp(String.raw`class="${cls}" style="left:([\d.]+)(?:px)?(?:;bottom:([\d.]+)px)?"[^>]*>([^<]+)<`, 'g')), (m) => ({
@@ -76,10 +76,10 @@ describe('labels on the DE_Arnbach profile', () => {
       text: m[3]!,
     }));
 
-  it('keeps "Arnbach Rundkurs" off the 209 m axis label by lifting it to the second row', () => {
-    const rundkurs = lefts('profile__place').find((l) => l.text === 'Arnbach Rundkurs')!;
-    expect(rundkurs).toBeDefined();
-    expect(rundkurs.bottom).toBe(26); // the row above the axis label
+  it('keeps "Sample Loop Circuit" off the 120 m axis label by lifting it to the second row', () => {
+    const circuit = lefts('profile__place').find((l) => l.text === 'Sample Loop Circuit')!;
+    expect(circuit).toBeDefined();
+    expect(circuit.bottom).toBe(26); // the row above the axis label
   });
 
   it('keeps every place name and km label clear of the bottom-left axis label', () => {

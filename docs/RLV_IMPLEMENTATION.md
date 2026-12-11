@@ -19,8 +19,8 @@ Decisions already made:
   video shows **their own** position on the road (riders at different distances see different frames).
 - A rider without the video (or with a different one) is **never blocked**: they ride the same GPX on
   Street, 3D map or Flat.
-- First test pair: `DE_Arnbach.gpx` + its `.mp4` (free demo route). I will put the GPX at
-  `tests/fixtures/DE_Arnbach.gpx`; the video stays out of the repo.
+- Test route: `tests/fixtures/sample_loop.gpx`, a made-up video-sync GPX; videos stay out of the
+  repo.
 
 ## Existing code to read first
 
@@ -41,24 +41,24 @@ Decisions already made:
 - `package.json` – find how tests and the type check are run and follow that. TypeScript is strict
   with `noUncheckedIndexedAccess`; imports use the `@/` alias.
 
-## The DE_Arnbach GPX format
+## The sample_loop GPX format
 
-Produced by an "Incyclist-to-GPX Converter". Namespace `sync` =
+The format an "Incyclist-to-GPX Converter" produces. Namespace `sync` =
 `https://trainerourdrive.local/xmlschemas/VideoSync/v1`. Facts (checked over the whole file):
 
-- 838 `trkpt`, every 10–21 m; 11,722 m loop (start = finish). The app's haversine total is
-  ~11,697 m, so **always map with the app's own route distance per point, never `sync:distance`**.
+- 840 `trkpt`, every 12–16 m; 11,712 m loop (start = finish). The app's haversine total is
+  ~11,700 m, so **always map with the app's own route distance per point, never `sync:distance`**.
 - Each `trkpt` has `<extensions>` with `sync:distance`, `sync:segmentDistance`, `sync:grade`,
-  `sync:videoTime` (s, strictly increasing, 0 → 1668.0), `sync:videoSpeedKmh` (10.8–61.2),
+  `sync:videoTime` (s, strictly increasing, 0 → 1620.0), `sync:videoSpeedKmh` (12.5–41.4),
   `sync:videoFrame` (= videoTime × 25), plus `gpxtpx:speed`, `gpxtpx:course`.
-- Video: 25 fps, 1,668 s, 41,700 frames. Elevation 209–336 m, grade −10.3 % to +14.5 %,
-  up to 5.2 % jump between neighbouring points. `sync:grade` agrees with the elevations, so keep
+- Video: 25 fps, 1,620 s, 40,500 frames. Elevation 120–206 m, grade −9.3 % to +12.0 %,
+  up to 1.4 % jump between neighbouring points. `sync:grade` agrees with the elevations, so keep
   using `gradeAt`.
 - 19 `wpt`, each with `<type>`:
-  - 13 × `Distance Marker` ("Start (0.0 km)", "1 km" … "11 km", "Finish (11.72 km)") → ticks on
+  - 13 × `Distance Marker` ("Start (0.0 km)", "1 km" … "11 km", "Finish (11.71 km)") → ticks on
     the elevation strip only, **not** gantry signs.
-  - 6 × `Route Landmark` ("Arnbach Rundkurs (0.11 km)", "Gräfenhausen (2.43 km)", "Arnbach (4.39 km)",
-    "Ottenhausen (6.68 km)", "Weiler (8.38 km)", "Niebelsbach (10.53 km)") → gantry signs, with the
+  - 6 × `Route Landmark` ("Sample Loop Circuit (0.11 km)", "Mühlbrook (2.40 km)", "Alderwick (4.40 km)",
+    "Fernhollow (6.65 km)", "Quill (8.35 km)", "Tamberlane (10.50 km)") → gantry signs, with the
     trailing " (x.xx km)" stripped from the sign text.
   - A `wpt` with no `<type>` keeps today's behaviour (sign).
 
@@ -79,21 +79,21 @@ Produced by an "Incyclist-to-GPX Converter". Namespace `sync` =
      smooth the slope (s of video per m) once with a short moving average; null if times are not
      non-decreasing or fewer than 2 points.
    - `videoTimeAt(index, distanceM)` – binary search + linear interpolation, clamped to the ends.
-   - `slopeAt(index, distanceM)` – smoothed s/m (DE_Arnbach ≈ 0.06–0.33).
+   - `slopeAt(index, distanceM)` – smoothed s/m (sample_loop ≈ 0.09–0.29).
    - `distanceAtVideoTime(index, t)` – the inverse (for seeking / scrubbing).
    - Flat stretches (video time not increasing) must hold the frame, not divide by zero.
-5. Tests against `tests/fixtures/DE_Arnbach.gpx`: 838 points parsed with video times; first 0, last
-   1668; monotonic; round trip `distanceAtVideoTime(videoTimeAt(d)) ≈ d`; flat, climb and descent
+5. Tests against `tests/fixtures/sample_loop.gpx`: 840 points parsed with video times; first 0, last
+   1620; monotonic; round trip `distanceAtVideoTime(videoTimeAt(d)) ≈ d`; flat, climb and descent
    sections; 13 markers + 6 landmarks with clean names; a plain GPX (no sync) unchanged.
 
 ### As built (differences from the plan above)
 
 - **Loop tie-break (approved).** Snapping a waypoint to the nearest route point is ambiguous where
-  the route passes the same spot twice: DE_Arnbach's "Finish (11.72 km)" sits exactly on "Start", so
+  the route passes the same spot twice: sample_loop's "Finish (11.71 km)" sits exactly on "Start", so
   it snapped to 0 m. When a `<wpt>` has `sync:distance`, it is used **only** to choose between
   route points within 30 m of the closest one; the stored distance is still the app's own route
   distance. Without that field, snapping is unchanged (first closest pass). Finish now lands at
-  11,697 m.
+  11,700 m.
 - **Untyped waypoint names are kept exactly as written.** Only `<type>Route Landmark</type>` names
   lose a trailing "(x km)". Untyped waypoints, and any other type, are landmarks (signs) with the
   name unchanged, as before types were read. `Distance Marker` names are also kept.
@@ -101,13 +101,13 @@ Produced by an "Incyclist-to-GPX Converter". Namespace `sync` =
   kept one. When it does, the kept point takes the dropped point's video and clock time, so footage
   where the camera stood still is skipped rather than played over the next few metres.
   `elapsedTimes` count from the file's first fix, so an opening stop doesn't shift every later time.
-  (DE_Arnbach drops no points; all 838 survive.)
+  (sample_loop drops no points; all 840 survive.)
 - **`buildVideoIndex` also returns null for a zero-length video** (last time not after the first),
   besides the planned cases. Times that never go backwards but repeat (the camera stopped) are
   accepted and hold the frame.
 - **Smoothing.** The slope is total video time over total distance across ±2 segments (a
-  length-weighted moving average), interpolated between segment midpoints. DE_Arnbach:
-  0.060–0.327 s/m.
+  length-weighted moving average), interpolated between segment midpoints. sample_loop:
+  0.087–0.287 s/m.
 - **Tests** load the fixture with Vite's `?raw` import, so no Node types are needed in `src`.
 
 ## Milestone 2 – solo video ride
@@ -133,7 +133,7 @@ Produced by an "Incyclist-to-GPX Converter". Namespace `sync` =
 3. `RouteMapSwitch.tsx`: add mode `'video'`, label "Video", shown only when the route has video
    times. Fallback chain video → street → 3d → 2d; persist like the other modes.
 4. Elevation strip: km ticks from marker waypoints.
-5. Done when a full DE_Arnbach ride stays within 0.5 s of `videoTimeAt` after pauses, sprints and a
+5. Done when a full sample_loop ride stays within 0.5 s of `videoTimeAt` after pauses, sprints and a
    tab switch (add a debug readout of drift behind `?debug`).
 
 ## Milestone 3 – rooms

@@ -83,7 +83,7 @@ export function videoTimeAt(index: VideoIndex, distanceM: number): number {
 }
 
 /**
- * Smoothed seconds of video per metre at a distance (DE_Arnbach: about 0.06 to 0.33). Rider
+ * Smoothed seconds of video per metre at a distance (the sample route: about 0.09 to 0.29). Rider
  * speed times this is the playback rate that keeps the video in step. 0 where the video stands
  * still. Interpolated between segment midpoints, so it changes gradually.
  */

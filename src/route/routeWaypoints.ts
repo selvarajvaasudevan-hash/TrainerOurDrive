@@ -50,7 +50,7 @@ const clean = (s: string): string =>
     .trim();
 
 /**
- * "Arnbach (4.39 km)" → "Arnbach": the trailing distance is the strip's job, not the sign's.
+ * "Alderwick (4.40 km)" → "Alderwick": the trailing distance is the strip's job, not the sign's.
  * Applied only to waypoints of type "Route Landmark".
  */
 export const stripDistanceSuffix = (name: string): string => name.replace(/\s*\(\s*[\d.,]+\s*km\s*\)\s*$/i, '').trim();

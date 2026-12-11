@@ -196,7 +196,7 @@ the app reads the video timing from the GPX. The video never drives the ride: it
 follows your simulated distance.
 
 What the GPX reader takes from a video-sync file (for example one from an
-"Incyclist-to-GPX Converter", tested with `tests/fixtures/DE_Arnbach.gpx`):
+"Incyclist-to-GPX Converter", tested with `tests/fixtures/sample_loop.gpx`, a made-up route):
 
 - **`sync:videoTime`** on each `<trkpt>`: seconds into the video at that point.
   Used only when every point has one and they never go backwards. Distances are
@@ -253,7 +253,9 @@ still works as before. Calibration is unavailable during a ride and over FTMS.
    once. It creates the `rooms` table, its access rules and `get_room()`.
 3. Run `supabase/migrations/20261210000000_room_cleanup.sql` once too. It deletes
    rooms older than 30 days, every day, as the privacy policy says.
-4. Realtime needs no setup: rooms use broadcast and presence on public channels.
+4. Then run `supabase/migrations/20261210120000_rooms_tighten.sql`, which limits
+   what can be written to a room.
+5. Realtime needs no setup: rooms use broadcast and presence on public channels.
 
 Deleting a user's account on request: see [docs/ADMIN.md](docs/ADMIN.md).
 
@@ -329,7 +331,7 @@ src/
   room/               Group rooms: codes, route sharing, Supabase calls, Realtime channel, session
   account/            Optional sign-in (magic link), profile sync, saved rides
 supabase/migrations/  SQL to run once in the Supabase project
-tests/fixtures/       Test data (DE_Arnbach.gpx, a video-sync GPX; its video stays out of the repo)
+tests/fixtures/       Test data (sample_loop.gpx, a made-up video-sync GPX)
   store/live.ts       Zustand store: readings, device status, control state, packet log
   store/rider.ts      Rider and bike weight, saved in the browser until accounts (M5)
   store/ride.ts       Loaded route, ride progress, trainer difficulty
@@ -342,6 +344,11 @@ Spinterra is free. If you'd like to chip in, you can
 [support it on Ko-fi](https://ko-fi.com/spinterra).
 
 Questions, or a request to delete your data: <support@spinterra.ca>.
+
+## Contributing
+
+Issues and ideas are welcome; pull requests aren't being accepted for now. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

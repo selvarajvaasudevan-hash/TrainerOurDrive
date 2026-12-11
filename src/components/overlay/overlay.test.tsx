@@ -1,6 +1,6 @@
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import arnbachGpx from '../../../tests/fixtures/DE_Arnbach.gpx?raw';
+import loopGpx from '../../../tests/fixtures/sample_loop.gpx?raw';
 import { demoRoute } from '@/route/demoRoute';
 import { parseGpx } from '@/route/gpx';
 import { loadRoute } from '@/ride/rideSession';
@@ -11,7 +11,7 @@ import { AHEAD_M, gradeColor, gradientAhead } from './gradientWindow';
 import { reloadOverlay, useOverlay } from './overlayState';
 import { parseTileJson, tileJsonUrl } from './satellite';
 
-const arnbach = parseGpx(arnbachGpx);
+const sampleLoop = parseGpx(loopGpx);
 
 describe('gradient window', () => {
   it('covers the next 500 m in 10 m slices, with the average and steepest grade', () => {
@@ -108,7 +108,7 @@ describe('overlay panels', () => {
   });
 
   function layout() {
-    loadRoute(arnbach);
+    loadRoute(sampleLoop);
     const { route, ride } = useRide.getState();
     return renderToString(<RideViewLayout route={route!} ride={ride!} others={[]} />);
   }
@@ -125,7 +125,7 @@ describe('overlay panels', () => {
       import('@/ride/rideSession'),
       import('@/store/ride'),
     ]);
-    rideSession.loadRoute(arnbach);
+    rideSession.loadRoute(sampleLoop);
     const { route, ride } = rideStore.useRide.getState();
     return renderToString(<Layout route={route!} ride={ride!} others={[]} />);
   }
@@ -193,8 +193,8 @@ describe('overlay panels', () => {
 
 describe('landmarks on the route profile', () => {
   it('names the places along the route', () => {
-    const html = renderToString(<ElevationProfile route={arnbach} distance={0} />);
-    for (const name of ['Gräfenhausen', 'Arnbach', 'Ottenhausen', 'Weiler', 'Niebelsbach']) {
+    const html = renderToString(<ElevationProfile route={sampleLoop} distance={0} />);
+    for (const name of ['Mühlbrook', 'Alderwick', 'Fernhollow', 'Quill', 'Tamberlane']) {
       expect(html).toContain(`>${name}<`);
     }
     expect(html.match(/class="profile__place"/g)).toHaveLength(6);

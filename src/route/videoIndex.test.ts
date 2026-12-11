@@ -1,37 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import arnbachGpx from '../../tests/fixtures/DE_Arnbach.gpx?raw';
+import loopGpx from '../../tests/fixtures/sample_loop.gpx?raw';
 import { parseGpx } from './gpx';
 import { buildRoute, gradeAt } from './route';
 import { type RouteWithWaypoints, landmarks, markers } from './routeWaypoints';
 import { buildVideoIndex, distanceAtVideoTime, slopeAt, videoTimeAt } from './videoIndex';
 
-const arnbach = parseGpx(arnbachGpx) as RouteWithWaypoints;
-const index = buildVideoIndex(arnbach, arnbach.videoTimes)!;
+const sampleLoop = parseGpx(loopGpx) as RouteWithWaypoints;
+const index = buildVideoIndex(sampleLoop, sampleLoop.videoTimes)!;
 
-describe('DE_Arnbach video-sync GPX', () => {
-  it('keeps a video time for every one of the 838 points, from 0 to 1668 s, never going back', () => {
-    expect(arnbach.points).toHaveLength(838);
-    const times = arnbach.videoTimes!;
-    expect(times).toHaveLength(838);
+describe('sample_loop video-sync GPX', () => {
+  it('keeps a video time for every one of the 840 points, from 0 to 1620 s, never going back', () => {
+    expect(sampleLoop.points).toHaveLength(840);
+    const times = sampleLoop.videoTimes!;
+    expect(times).toHaveLength(840);
     expect(times[0]).toBe(0);
-    expect(times.at(-1)).toBe(1668);
+    expect(times.at(-1)).toBe(1620);
     expect(times.every((t, i) => i === 0 || t >= times[i - 1]!)).toBe(true);
-    // Distances are the app's own (haversine), not the file's sync:distance of 11,722 m.
-    expect(arnbach.totalDistance).toBeGreaterThan(11_650);
-    expect(arnbach.totalDistance).toBeLessThan(11_722);
+    // Distances are the app's own (haversine), not the file's sync:distance of 11,712 m.
+    expect(sampleLoop.totalDistance).toBeGreaterThan(11_690);
+    expect(sampleLoop.totalDistance).toBeLessThan(11_710);
   });
 
   it('also keeps the elapsed times from <time>, as the fallback for other videos', () => {
-    expect(arnbach.elapsedTimes).toHaveLength(838);
-    expect(arnbach.elapsedTimes![0]).toBe(0);
-    expect(arnbach.elapsedTimes!.at(-1)).toBeCloseTo(1668, 3);
+    expect(sampleLoop.elapsedTimes).toHaveLength(840);
+    expect(sampleLoop.elapsedTimes![0]).toBe(0);
+    expect(sampleLoop.elapsedTimes!.at(-1)).toBeCloseTo(1620, 3);
   });
 
   it('maps distance to video time and back', () => {
     expect(videoTimeAt(index, 0)).toBe(0);
-    expect(videoTimeAt(index, arnbach.totalDistance)).toBe(1668);
+    expect(videoTimeAt(index, sampleLoop.totalDistance)).toBe(1620);
     let previous = -1;
-    for (let d = 0; d <= arnbach.totalDistance; d += 7.3) {
+    for (let d = 0; d <= sampleLoop.totalDistance; d += 7.3) {
       const t = videoTimeAt(index, d);
       expect(t).toBeGreaterThanOrEqual(previous);
       previous = t;
@@ -41,9 +41,9 @@ describe('DE_Arnbach video-sync GPX', () => {
 
   it('clamps outside the route and the video', () => {
     expect(videoTimeAt(index, -50)).toBe(0);
-    expect(videoTimeAt(index, 1e6)).toBe(1668);
+    expect(videoTimeAt(index, 1e6)).toBe(1620);
     expect(distanceAtVideoTime(index, -3)).toBe(0);
-    expect(distanceAtVideoTime(index, 99_999)).toBeCloseTo(arnbach.totalDistance, 6);
+    expect(distanceAtVideoTime(index, 99_999)).toBeCloseTo(sampleLoop.totalDistance, 6);
   });
 
   it('plays more video per metre on climbs (the camera was slow) than on descents', () => {
@@ -52,7 +52,7 @@ describe('DE_Arnbach video-sync GPX', () => {
     expect(Math.max(...all)).toBeLessThan(0.34);
     const sample = (filter: (g: number) => boolean) => {
       const s: number[] = [];
-      for (let d = 50; d < arnbach.totalDistance - 50; d += 10) if (filter(gradeAt(arnbach, d))) s.push(slopeAt(index, d));
+      for (let d = 50; d < sampleLoop.totalDistance - 50; d += 10) if (filter(gradeAt(sampleLoop, d))) s.push(slopeAt(index, d));
       return s.reduce((a, b) => a + b, 0) / s.length;
     };
     const climb = sample((g) => g >= 6);
@@ -63,19 +63,19 @@ describe('DE_Arnbach video-sync GPX', () => {
   });
 
   it('splits waypoints into 13 distance markers and 6 landmarks with clean names', () => {
-    const m = markers(arnbach.waypoints);
-    const l = landmarks(arnbach.waypoints);
+    const m = markers(sampleLoop.waypoints);
+    const l = landmarks(sampleLoop.waypoints);
     expect(m).toHaveLength(13);
-    expect(l.map((w) => w.name)).toEqual(['Arnbach Rundkurs', 'Gräfenhausen', 'Arnbach', 'Ottenhausen', 'Weiler', 'Niebelsbach']);
+    expect(l.map((w) => w.name)).toEqual(['Sample Loop Circuit', 'Mühlbrook', 'Alderwick', 'Fernhollow', 'Quill', 'Tamberlane']);
     expect(m[0]).toMatchObject({ name: 'Start (0.0 km)', distance: 0 });
     expect(m[1]!.name).toBe('1 km');
     expect(m[1]!.distance).toBeCloseTo(1000, -1);
   });
 
   it('puts a loop’s finish marker at the end, not on the start it shares a spot with', () => {
-    const finish = markers(arnbach.waypoints).at(-1)!;
-    expect(finish.name).toBe('Finish (11.72 km)');
-    expect(finish.distance).toBeCloseTo(arnbach.totalDistance, 0);
+    const finish = markers(sampleLoop.waypoints).at(-1)!;
+    expect(finish.name).toBe('Finish (11.71 km)');
+    expect(finish.distance).toBeCloseTo(sampleLoop.totalDistance, 0);
   });
 });
 

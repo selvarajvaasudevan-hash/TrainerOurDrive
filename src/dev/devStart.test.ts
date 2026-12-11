@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import arnbachGpx from '../../tests/fixtures/DE_Arnbach.gpx?raw';
+import loopGpx from '../../tests/fixtures/sample_loop.gpx?raw';
 import { parseGpx } from '@/route/gpx';
 import { gradeAt } from '@/route/route';
 import { physicsParams } from '@/ride/physics';
@@ -9,7 +9,7 @@ import { useLive } from '@/store/live';
 import { useRide } from '@/store/ride';
 import { devStartMetres } from './devStart';
 
-const arnbach = parseGpx(arnbachGpx);
+const sampleLoop = parseGpx(loopGpx);
 
 describe('?start= parameter', () => {
   it('reads a distance in metres and ignores anything else', () => {
@@ -24,21 +24,21 @@ describe('?start= parameter', () => {
 });
 
 describe('RideEngine.placeAt', () => {
-  const engine = () => new RideEngine(arnbach, physicsParams(82, 9), 0.5);
+  const engine = () => new RideEngine(sampleLoop, physicsParams(82, 9), 0.5);
 
   it('puts a ride that has not started at that distance, with the grade there', () => {
     const e = engine();
     e.placeAt(9400);
     expect(e.snapshot.distance).toBe(9400);
-    expect(e.snapshot.routeGrade).toBeCloseTo(gradeAt(arnbach, 9400), 1);
-    expect(e.snapshot.trainerGrade).toBeCloseTo(gradeAt(arnbach, 9400) * 0.5, 1);
+    expect(e.snapshot.routeGrade).toBeCloseTo(gradeAt(sampleLoop, 9400), 1);
+    expect(e.snapshot.trainerGrade).toBeCloseTo(gradeAt(sampleLoop, 9400) * 0.5, 1);
     expect(e.snapshot.trainerGrade).toBeGreaterThan(4); // the steep climb, halved
   });
 
   it('clamps to the route and does nothing once the ride is under way', () => {
     const e = engine();
     e.placeAt(99_999);
-    expect(e.snapshot.distance).toBe(arnbach.totalDistance);
+    expect(e.snapshot.distance).toBe(sampleLoop.totalDistance);
     const f = engine();
     f.start(0);
     f.placeAt(5000);
@@ -69,7 +69,7 @@ describe('a ?start= test ride', () => {
   it('begins at that distance with that spot’s grade, and is not recorded or saved', () => {
     const before = useRide.getState().lastRide;
     setSearch('?start=9400');
-    loadRoute(arnbach);
+    loadRoute(sampleLoop);
     expect(wouldReplaceUnsavedRide()).toBe(false);
     startRide();
     const s = useRide.getState().ride!;
@@ -84,8 +84,8 @@ describe('a ?start= test ride', () => {
   });
 
   it('counts only what was ridden in the finish summary', () => {
-    setSearch(`?start=${Math.round(arnbach.totalDistance - 60)}`);
-    loadRoute(arnbach);
+    setSearch(`?start=${Math.round(sampleLoop.totalDistance - 60)}`);
+    loadRoute(sampleLoop);
     startRide();
     for (let i = 0; i < 120 && useRide.getState().finish?.phase !== 'done'; i++) pedal(0.25);
     const finish = useRide.getState().finish;
@@ -95,7 +95,7 @@ describe('a ?start= test ride', () => {
 
   it('changes nothing without the parameter: rides start at 0 and are recorded', () => {
     setSearch('');
-    loadRoute(arnbach);
+    loadRoute(sampleLoop);
     startRide();
     expect(useRide.getState().ride!.distance).toBe(0);
     pedal(5);

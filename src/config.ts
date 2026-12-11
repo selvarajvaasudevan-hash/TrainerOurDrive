@@ -19,5 +19,12 @@ export function mapTilerKey(): string | null {
   return import.meta.env.VITE_MAPTILER_KEY?.trim() || null;
 }
 
+/** The business behind the site, shown in the footer and on the Privacy and Terms pages. */
+export const BUSINESS_LINE = 'Spinterra is a product of Vaasu Software Solutions, Halifax, Nova Scotia, Canada';
+/** Where people write, including to have their data deleted. */
+export const CONTACT_EMAIL = 'selvaraj.vaasudevan@gmail.com';
+/** The Ko-fi page for tips; the footer shows a link once this is set. */
+export const KOFI_URL: string | null = null;
+
 /** Readings older than this are shown as "--". */
 export const STALE_AFTER_MS = 3000;

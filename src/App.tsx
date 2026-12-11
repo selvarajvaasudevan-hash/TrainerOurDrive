@@ -10,11 +10,13 @@ import { RidePanel } from '@/components/RidePanel';
 import { RideView } from '@/components/RideView';
 import { RoomCard } from '@/components/RoomCard';
 import { SpinterraLogo } from '@/components/SpinterraLogo';
+import { SiteFooter, footerVisible } from '@/components/SiteFooter';
 import { SupportBanner } from '@/components/SupportBanner';
 import { TrainerCard } from '@/components/TrainerCard';
 import { initAutoRide } from '@/ride/autoRide';
 import { initSimRider, simWatts } from '@/dev/simRider';
 import { devStartMetres } from '@/dev/devStart';
+import { useRide } from '@/store/ride';
 
 export function App() {
   // Start and pause rides by pedalling.
@@ -23,6 +25,7 @@ export function App() {
   useEffect(() => initSimRider(), []);
   const sim = simWatts();
   const devStart = devStartMetres();
+  const footer = useRide((s) => footerVisible(s.viewOpen, s.ride?.status ?? null));
 
   return (
     <div className="app">
@@ -68,6 +71,8 @@ export function App() {
       <LiveTiles />
       <Checklist />
       <Diagnostics />
+      {/* Opens its pages in a new tab: leaving this one would disconnect the trainer. */}
+      {footer && <SiteFooter newTab />}
       <RideView />
     </div>
   );

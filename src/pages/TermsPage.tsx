@@ -16,6 +16,11 @@ export function TermsPage() {
         extent the law allows, we aren't liable for any loss, damage or injury that comes from using it.
       </p>
 
+      <h2>Who can use it</h2>
+      <p>
+        You must be at least 13 years old to use Spinterra. If you're under 18, you need a parent's or guardian's OK.
+      </p>
+
       <h2>Ride safely</h2>
       <p>
         The app changes your smart trainer's resistance while you ride, and it can't see you or your equipment. You're

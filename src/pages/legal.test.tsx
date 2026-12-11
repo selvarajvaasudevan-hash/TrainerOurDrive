@@ -3,7 +3,12 @@ import { describe, expect, it } from 'vitest';
 import vercel from '../../vercel.json';
 import { App } from '@/App';
 import { SiteFooter, footerVisible } from '@/components/SiteFooter';
-import { CONTACT_EMAIL } from '@/config';
+import { RideViewLayout } from '@/components/RideView';
+import { SourceNotice } from '@/components/SourceNotice';
+import { CONTACT_EMAIL, KOFI_URL } from '@/config';
+import { loadRoute } from '@/ride/rideSession';
+import { demoRoute } from '@/route/demoRoute';
+import { useRide } from '@/store/ride';
 import { legalPageFor } from './legalRoutes';
 import { PrivacyPage } from './PrivacyPage';
 import { TermsPage } from './TermsPage';
@@ -24,13 +29,29 @@ describe('site footer', () => {
     expect(html).toContain(`href="mailto:${CONTACT_EMAIL}"`);
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('href="/terms"');
-    // No Ko-fi link until there is an address for it.
-    expect(html).not.toContain('ko-fi');
+    expect(html).toContain('Support on Ko-fi');
   });
 
   it('is on the app page, with links that leave the app (and its trainer connection) open', () => {
     const html = renderToString(<App />);
     expect(html).toMatch(/<footer[\s\S]*href="\/privacy" target="_blank"/);
+  });
+
+  it('offers Ko-fi as a plain link in a new tab, in the footer and in About', () => {
+    expect(KOFI_URL).toBe('https://ko-fi.com/spinterra');
+    for (const el of [<SiteFooter />, <SourceNotice />]) {
+      const html = renderToString(el);
+      expect(html).toContain(`class="kofi-button" href="${KOFI_URL}" target="_blank" rel="noopener"`);
+      expect(html).toContain('Support Spinterra');
+      expect(html).not.toContain('<script');
+    }
+  });
+
+  it('keeps Ko-fi off the ride screen', () => {
+    loadRoute(demoRoute());
+    const { route, ride } = useRide.getState();
+    const html = renderToString(<RideViewLayout route={route!} ride={ride!} others={[]} />);
+    expect(html).not.toMatch(/ko-fi|Support Spinterra/i);
   });
 
   it('is not shown during a ride', () => {
@@ -53,7 +74,7 @@ describe('privacy and terms pages', () => {
 
   it('are both marked as dated drafts', () => {
     for (const page of [<PrivacyPage />, <TermsPage />]) {
-      expect(text(page)).toContain('Draft — last updated 10 December 2026');
+      expect(text(page)).toContain('Draft, last updated 10 December 2026');
     }
   });
 
@@ -63,7 +84,13 @@ describe('privacy and terms pages', () => {
       expect(t).toContain(s);
     }
     expect(t).toContain("we don't sell or rent your data");
-    expect(t).toContain('not deleted automatically');
+    expect(t).toContain('deleted automatically after 30 days');
+    expect(t).toContain('within 30 days');
+    expect(t).toContain('stored in the United States');
+    expect(t).toContain('processed outside Canada');
+    expect(t).toContain('Resend sends the sign-in emails');
+    expect(t).toContain('Ko-fi may share your name, message and email address with us');
+    expect(t).toContain('no analytics');
     expect(t).toContain(CONTACT_EMAIL);
   });
 
@@ -72,6 +99,9 @@ describe('privacy and terms pages', () => {
     expect(t).toContain('"as is"');
     expect(t).toContain("responsible for using your trainer safely");
     expect(t).toContain('voluntary and non-refundable');
+    expect(t).toContain('except where the law requires a refund');
+    expect(t).toContain('at least 13 years old');
+    expect(t).toContain("under 18, you need a parent's or guardian's OK");
     expect(t).toContain('Affero General Public License v3.0');
     expect(t).toContain('laws of Nova Scotia, Canada');
   });

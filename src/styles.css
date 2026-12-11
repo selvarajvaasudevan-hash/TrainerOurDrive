@@ -110,6 +110,17 @@ a {
   gap: 4px 16px;
 }
 
+.kofi-button {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
 .legal h2 {
   margin: 24px 0 8px;
   font-size: 1.15rem;

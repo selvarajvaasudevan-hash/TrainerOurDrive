@@ -251,7 +251,11 @@ still works as before. Calibration is unavailable during a ride and over FTMS.
    Settings → API Keys) into `.env.local` and Vercel. Never use the secret key here.
 2. In the Supabase **SQL Editor**, run `supabase/migrations/20261123000000_rooms.sql`
    once. It creates the `rooms` table, its access rules and `get_room()`.
-3. Realtime needs no setup: rooms use broadcast and presence on public channels.
+3. Run `supabase/migrations/20261210000000_room_cleanup.sql` once too. It deletes
+   rooms older than 30 days, every day, as the privacy policy says.
+4. Realtime needs no setup: rooms use broadcast and presence on public channels.
+
+Deleting a user's account on request: see [docs/ADMIN.md](docs/ADMIN.md).
 
 ### Supabase (accounts and saved rides)
 
@@ -331,6 +335,11 @@ tests/fixtures/       Test data (DE_Arnbach.gpx, a video-sync GPX; its video sta
   store/ride.ts       Loaded route, ride progress, trainer difficulty
   components/         React UI
 ```
+
+## Support
+
+Spinterra is free. If you'd like to chip in, you can
+[support it on Ko-fi](https://ko-fi.com/spinterra).
 
 ## License
 

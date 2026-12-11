@@ -15,7 +15,7 @@ export function LegalLayout({ title, children }: { title: string; children: Reac
       </header>
       <main>
         <h1>{title}</h1>
-        <p className="legal__draft">Draft — last updated {LEGAL_UPDATED}</p>
+        <p className="legal__draft">Draft, last updated {LEGAL_UPDATED}</p>
         {children}
         <p>
           <a href="/">← Back to Spinterra</a>

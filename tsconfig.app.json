@@ -23,5 +23,5 @@
     "paths": { "@/*": ["src/*"] },
     "types": ["vite/client", "web-bluetooth"]
   },
-  "include": ["src"]
+  "include": ["src", "scripts/deleteUser.ts"]
 }

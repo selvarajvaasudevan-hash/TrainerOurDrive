@@ -1,4 +1,5 @@
 import { SOURCE_URL } from '@/config';
+import { KofiButton } from './KofiButton';
 
 /**
  * License and source link, shown inside the Diagnostics panel. Don't remove
@@ -29,6 +30,9 @@ export function SourceNotice() {
           GlobeRide
         </a>{' '}
         (MIT). Map data © OpenStreetMap contributors.
+      </p>
+      <p>
+        <KofiButton />
       </p>
     </div>
   );

@@ -346,7 +346,8 @@ UI:           RoomCard (code, invite link, rider list with gaps, Start group rid
 - **Database** (`supabase/migrations/*_rooms.sql`): one `rooms` table. With the
   publishable key, clients may only insert; reading is by exact code through
   the `security definer` function `get_room`, so routes (which can reveal where
-  someone lives) can't be listed. Rooms are treated as gone after 14 days.
+  someone lives) can't be listed. Rooms are treated as gone after 14 days,
+  and deleted after 30 by a daily `pg_cron` job (`*_room_cleanup.sql`).
   Live positions never touch the database.
 - **Codes**: 6 characters from an alphabet without look-alikes (no I, O, 0, 1), ~1 billion codes.
 - **Identity**: no accounts yet (M5). The name is saved in the browser; the

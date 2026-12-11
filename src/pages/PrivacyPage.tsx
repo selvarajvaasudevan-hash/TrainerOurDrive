@@ -46,7 +46,7 @@ export function PrivacyPage() {
       <h2>Accounts (optional)</h2>
       <p>
         To sign in you give us your email address, and we send you a sign-in link. There's no password. Sign-in and
-        account storage are provided by Supabase. While you're signed in we store:
+        account storage are provided by Supabase, and the email is sent through Resend. While you're signed in we store:
       </p>
       <ul>
         <li>your email address;</li>
@@ -80,8 +80,8 @@ export function PrivacyPage() {
         </li>
       </ul>
       <p>
-        A room's code stops working after 14 days. The stored route is not deleted automatically; email us the room code
-        and we'll delete it.
+        A room's code stops working after 14 days, and the room's data, including its route, is deleted automatically
+        after 30 days. To have it deleted sooner, email us the room code.
       </p>
 
       <h2>Maps</h2>
@@ -116,13 +116,24 @@ export function PrivacyPage() {
           <a href="https://supabase.com/privacy">Supabase</a> runs sign-in, the database, file storage and the live
           connection for group rooms.
         </li>
+        <li>
+          <a href="https://resend.com/legal/privacy-policy">Resend</a> sends the sign-in emails. It receives your email
+          address.
+        </li>
       </ul>
-      <p>These services, and the map providers, may process information outside Canada.</p>
+
+      <h2>Where your information is kept</h2>
+      <p>
+        Account data and saved rides are stored in the United States, so your information is processed outside Canada.
+        Group room routes are stored there too. The other services above, and the map providers, may also process
+        information outside Canada.
+      </p>
 
       <h2>Tips</h2>
       <p>
-        If you choose to send a tip through Ko-fi, Ko-fi and its payment processors handle the payment under their own
-        privacy policies. We don't receive your card details.
+        The support button is an ordinary link to Ko-fi: nothing from Ko-fi loads unless you click it. If you choose to
+        send a tip, Ko-fi and its payment processors handle the payment under their own privacy policies. We don't receive
+        your card details. Ko-fi may share your name, message and email address with us.
       </p>
 
       <h2>Deleting your data</h2>
@@ -135,7 +146,7 @@ export function PrivacyPage() {
           delete your account, profile, rides and ride files within 30 days.
         </li>
         <li>
-          <strong>A room's route:</strong> email us the room code.
+          <strong>A group room:</strong> it's deleted after 30 days; email us the room code to have it deleted sooner.
         </li>
         <li>
           <strong>Data in your browser:</strong> clear this site's data in your browser settings. Signing out alone

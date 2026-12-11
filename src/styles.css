@@ -122,17 +122,13 @@ a {
 }
 
 .support-strip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 12px;
+  padding: 4px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
 }
 
 .support-strip p {
-  flex: 1;
   margin: 0;
   text-align: center;
 }
@@ -142,14 +138,18 @@ a {
   white-space: nowrap;
 }
 
-.support-strip__close {
-  flex: none;
-  padding: 4px 8px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
+.support-strip__narrow {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .support-strip__wide {
+    display: none;
+  }
+
+  .support-strip__narrow {
+    display: inline;
+  }
 }
 
 .toast {

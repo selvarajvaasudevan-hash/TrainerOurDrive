@@ -1,51 +1,36 @@
-import { useState } from 'react';
 import { SUPPORT_URL } from '@/config';
 import { useSupportLinkTarget } from './supportLink';
 
-export const STRIP_KEY = 'trainerourdrive.supportStripHiddenUntil';
-export const STRIP_HIDE_MS = 30 * 24 * 60 * 60 * 1000;
+/** Where earlier versions remembered that the strip had been closed. */
+export const OLD_DISMISSAL_KEYS = ['trainerourdrive.supportStripDismissedAt', 'trainerourdrive.supportStripHiddenUntil'];
 
-/** Whether the strip was closed less than 30 days ago. False if storage can't be read. */
-export function stripDismissed(now = Date.now()): boolean {
+/** The strip can't be closed any more, so what remembered that is removed. */
+export function forgetStripDismissal(): void {
   try {
-    return Number(globalThis.localStorage?.getItem(STRIP_KEY)) > now;
+    for (const key of OLD_DISMISSAL_KEYS) globalThis.localStorage?.removeItem(key);
   } catch {
-    return false;
+    // Storage blocked: nothing reads these keys anyway.
   }
 }
 
-export function dismissStrip(now = Date.now()): void {
-  try {
-    globalThis.localStorage?.setItem(STRIP_KEY, String(now + STRIP_HIDE_MS));
-  } catch {
-    // Storage blocked or full: the strip stays closed until the next reload.
-  }
-}
+forgetStripDismissal();
 
-/** A slim request for support at the top of the home page. Not for the ride view. */
+/**
+ * A slim request for support at the top of the home page. Not for the ride view.
+ * Narrow screens get shorter wording, to keep it to one line.
+ */
 export function SupportStrip() {
-  const [shown, setShown] = useState(() => !stripDismissed());
   const target = useSupportLinkTarget();
-  if (!SUPPORT_URL || !shown) return null;
+  if (!SUPPORT_URL) return null;
   return (
     <aside className="support-strip small" aria-label="Support Spinterra">
       <p>
-        Spinterra is free and ad-free. Enjoying it?{' '}
+        <span className="support-strip__wide">Spinterra is free and ad-free. Enjoying it?</span>
+        <span className="support-strip__narrow">Enjoying Spinterra?</span>{' '}
         <a href={SUPPORT_URL} {...target}>
-          <span aria-hidden="true">☕ </span>Support Spinterra
+          <span aria-hidden="true">☕ </span>Support<span className="support-strip__wide"> Spinterra</span>
         </a>
       </p>
-      <button
-        type="button"
-        className="support-strip__close"
-        aria-label="Hide for 30 days"
-        onClick={() => {
-          dismissStrip();
-          setShown(false);
-        }}
-      >
-        ✕
-      </button>
     </aside>
   );
 }

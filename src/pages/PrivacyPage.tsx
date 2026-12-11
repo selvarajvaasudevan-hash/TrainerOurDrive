@@ -31,7 +31,6 @@ export function PrivacyPage() {
           heart rate;
         </li>
         <li>where you got to in an unfinished ride, so you can resume it after a reload;</li>
-        <li>if you close the support message at the top of the page, the date it can show again;</li>
         <li>if you sign in, the token that keeps you signed in.</li>
       </ul>
       <p>

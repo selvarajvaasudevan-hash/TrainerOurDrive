@@ -5,7 +5,7 @@ import type { RecordingSummary } from '@/record/recording';
 import type { RideSnapshot, RideStatus } from '@/ride/rideEngine';
 import type { FinishState } from '@/store/ride';
 import { mustKeepPage } from './supportLink';
-import { STRIP_HIDE_MS, STRIP_KEY, dismissStrip, stripDismissed } from './SupportStrip';
+import { OLD_DISMISSAL_KEYS, forgetStripDismissal } from './SupportStrip';
 import { ThanksToast, isThanksVisit, withoutThanks } from './ThanksToast';
 
 const URL_SET = 'https://pay.example.com/tip';
@@ -133,24 +133,34 @@ function fakeStorage() {
 }
 
 describe('support strip', () => {
-  it('stays hidden for 30 days once closed', async () => {
+  it('cannot be closed', async () => {
+    const { strip } = await build(URL_SET);
+    expect(strip).not.toContain('<button');
+    expect(strip).not.toContain('✕');
+  });
+
+  it('has shorter wording for narrow screens', async () => {
+    const { strip } = await build(URL_SET);
+    expect(strip).toContain('<span class="support-strip__narrow">Enjoying Spinterra?</span>');
+    expect(strip).toContain('Support<span class="support-strip__wide"> Spinterra</span>');
+  });
+
+  it('shows again after an earlier dismissal, and removes what remembered it', async () => {
     const items = fakeStorage();
-    const now = Date.now();
-    expect(stripDismissed(now)).toBe(false);
-    dismissStrip(now);
-    expect(items.get(STRIP_KEY)).toBe(String(now + STRIP_HIDE_MS));
-    expect((await build(URL_SET)).strip).toBe('');
-    expect(stripDismissed(now + STRIP_HIDE_MS - 1)).toBe(true);
-    expect(stripDismissed(now + STRIP_HIDE_MS)).toBe(false);
+    for (const key of OLD_DISMISSAL_KEYS) items.set(key, String(Date.now() + 1e9));
+    items.set('trainerourdrive.difficulty', '0.5');
+    expect(OLD_DISMISSAL_KEYS).toContain('trainerourdrive.supportStripDismissedAt');
+    // Loading the app is enough.
+    expect((await build(URL_SET)).strip).toContain('support-strip');
+    expect([...items.keys()]).toEqual(['trainerourdrive.difficulty']);
   });
 
   it('copes with storage that throws', () => {
     const blocked = () => {
       throw new Error('blocked');
     };
-    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
-    expect(() => dismissStrip()).not.toThrow();
-    expect(stripDismissed()).toBe(false);
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked });
+    expect(() => forgetStripDismissal()).not.toThrow();
   });
 });
 

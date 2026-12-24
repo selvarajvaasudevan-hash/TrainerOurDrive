@@ -43,3 +43,14 @@ export const SUPPORT_URL: string | null = supportUrlFrom(import.meta.env.VITE_SU
 
 /** Readings older than this are shown as "--". */
 export const STALE_AFTER_MS = 3000;
+
+/**
+ * Overpass servers the street view downloads OpenStreetMap details from, tried in this order.
+ * Checked 2026-12-23: overpass.openstreetmap.fr answered and allows requests from web pages.
+ * Also public but overloaded or slow that day: overpass.private.coffee, overpass.kumi.systems,
+ * maps.mail.ru/osm/tools/overpass. Requests are GETs, so browsers send no preflight.
+ */
+export const OVERPASS_ENDPOINTS: readonly string[] = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.openstreetmap.fr/api/interpreter',
+];

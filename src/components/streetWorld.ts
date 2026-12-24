@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { type Centerline, roadOffset } from './streetGeo';
+import type { DriveSide } from '@/osm/region';
+import { sideSign } from '@/osm/region';
 import type { Building } from './streetTiles';
 
 /**
@@ -10,10 +12,10 @@ import type { Building } from './streetTiles';
 export const CHUNK_M = 200;
 
 export const ROAD_HALF_WIDTH = 3.5;
-const SIDEWALK_WIDTH = 2.4;
+export const SIDEWALK_WIDTH = 2.4;
 const SIDEWALK_OUTER = ROAD_HALF_WIDTH + SIDEWALK_WIDTH;
 const GROUND_REACH = 150;
-const KERB_HEIGHT = 0.13;
+export const KERB_HEIGHT = 0.13;
 /** Buildings closer than this to the road centre line are left out (they'd sit on the road). */
 export const BUILDING_CLEARANCE_M = 5.2;
 const BUILDING_REACH_M = 130;
@@ -35,13 +37,13 @@ export const PALETTE = {
 } as const;
 
 const colorCache = new Map<string, THREE.Color>();
-const col = (hex: string): THREE.Color => {
+export const col = (hex: string): THREE.Color => {
   let c = colorCache.get(hex);
   if (!c) colorCache.set(hex, (c = new THREE.Color(hex)));
   return c;
 };
 
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -62,7 +64,7 @@ export function hashString(s: string): number {
 }
 
 /** Collects triangles into one geometry. */
-class Builder {
+export class Builder {
   readonly pos: number[] = [];
   readonly nor: number[] = [];
   readonly col: number[] = [];
@@ -148,7 +150,7 @@ export interface ChunkGeometry {
 }
 
 /** Distance from (px, pz) to the nearest road centre-line sample in [i0, i1]. */
-function distToRoad(cl: Centerline, i0: number, i1: number, px: number, pz: number): { d: number; i: number } {
+export function distToRoad(cl: Centerline, i0: number, i1: number, px: number, pz: number): { d: number; i: number } {
   let best = Infinity;
   let bi = i0;
   for (let i = i0; i <= i1; i++) {
@@ -162,7 +164,7 @@ function distToRoad(cl: Centerline, i0: number, i1: number, px: number, pz: numb
   return { d: Math.sqrt(best), i: bi };
 }
 
-function pointInRing(ring: [number, number][], px: number, pz: number): boolean {
+export function pointInRing(ring: [number, number][], px: number, pz: number): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, zi] = ring[i]!, [xj, zj] = ring[j]!;
@@ -172,7 +174,7 @@ function pointInRing(ring: [number, number][], px: number, pz: number): boolean 
 }
 
 /** True when no part of the outline comes within `clear` metres of the road. */
-function clearOfRoad(cl: Centerline, i0: number, i1: number, ring: [number, number][], clear: number): boolean {
+export function clearOfRoad(cl: Centerline, i0: number, i1: number, ring: [number, number][], clear: number): boolean {
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -189,7 +191,7 @@ function clearOfRoad(cl: Centerline, i0: number, i1: number, ring: [number, numb
  * Build the world for the stretch of road from `d0` to `d1` metres.
  * `buildings` is whatever has been loaded for that area (may be empty).
  */
-export function buildChunk(cl: Centerline, d0: number, d1: number, buildings: Building[], seed: number): ChunkGeometry {
+export function buildChunk(cl: Centerline, d0: number, d1: number, buildings: Building[], seed: number, drive: DriveSide = 'right'): ChunkGeometry {
   const i0 = Math.max(0, Math.floor(d0 / cl.step));
   const i1 = Math.min(cl.n - 1, Math.ceil(d1 / cl.step));
   const ground = new Builder(), walls = new Builder(), roofs = new Builder(), props = new Builder();
@@ -329,7 +331,8 @@ export function buildChunk(cl: Centerline, d0: number, d1: number, buildings: Bu
   // ---- utility poles on the right, with wires ----
   const poleGeo = new THREE.BoxGeometry(0.22, 7.2, 0.22);
   const armGeo = new THREE.BoxGeometry(0.14, 0.14, 2.2);
-  const POLE_LATERAL = SIDEWALK_OUTER + 0.5;
+  // Poles stand on the side the traffic keeps to.
+  const POLE_LATERAL = (SIDEWALK_OUTER + 0.5) * sideSign(drive);
   const WIRE_Y = 6.9;
   const k0 = Math.ceil(d0 / POLE_SPACING_M), k1 = Math.ceil(Math.min(d1, cl.totalDistance) / POLE_SPACING_M) - 1;
   for (let k = k0; k <= k1; k++) {

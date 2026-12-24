@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { type Centerline, type RoadPoint, headingY, roadAt, roadOffset } from './streetGeo';
+import type { DriveSide } from '@/osm/region';
+import { sideSign } from '@/osm/region';
 import { type Cyclist, createCyclist, wheelAngleFor } from './streetRiders';
 
 /**
@@ -11,7 +13,8 @@ import { type Cyclist, createCyclist, wheelAngleFor } from './streetRiders';
 const CAR_COLORS = ['#d94f4f', '#e8e4da', '#3f6fb5', '#2f3a48', '#e2b43a', '#5a9e6f', '#8a8f99', '#c46a2c'];
 const BIKE_COLORS = ['#2563eb', '#16a34a', '#9333ea', '#dc2626', '#ca8a04', '#0891b2', '#db2777'];
 
-// Lanes, metres right (+) or left (-) of the road centre. The rider uses +1.5.
+// Lanes, metres right (+) or left (-) of the road centre, for right-hand traffic. The rider uses +1.5.
+// Where traffic keeps left they are mirrored: see TrafficOptions.drive.
 export const LANE_ONCOMING_CAR = -1.9;
 export const LANE_ONCOMING_BIKE = -3.1;
 export const LANE_SAME_BIKE = 3.0;
@@ -79,12 +82,20 @@ interface Agent {
   wheel: number;
 }
 
+/** The lanes for a side of the road: mirrored when traffic keeps left. */
+export function lanes(drive: DriveSide): { rider: number; oncomingCar: number; oncomingBike: number; sameBike: number } {
+  const s = sideSign(drive);
+  return { rider: 1.5 * s, oncomingCar: LANE_ONCOMING_CAR * s, oncomingBike: LANE_ONCOMING_BIKE * s, sameBike: LANE_SAME_BIKE * s };
+}
+
 export interface TrafficOptions {
   cars?: number;
   oncomingBikes?: number;
   passingBikes?: number;
   /** Where in front of the rider new traffic appears, m. */
   spawnAhead?: [number, number];
+  /** Which side traffic keeps to. Right unless said otherwise. */
+  drive?: DriveSide;
 }
 
 export interface Traffic {
@@ -95,7 +106,7 @@ export interface Traffic {
 }
 
 export function createTraffic(scene: THREE.Scene, cl: Centerline, seed: number, riderD0: number, opts: TrafficOptions = {}): Traffic {
-  const { cars = 4, oncomingBikes = 3, passingBikes = 3, spawnAhead = [220, 900] } = opts;
+  const { cars = 4, oncomingBikes = 3, passingBikes = 3, spawnAhead = [220, 900], drive = 'right' } = opts;
   let s = (seed * 2654435761) % 2147483647 || 1;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const between = (a: number, b: number) => a + rnd() * (b - a);
@@ -107,13 +118,13 @@ export function createTraffic(scene: THREE.Scene, cl: Centerline, seed: number, 
     let object: THREE.Object3D, cyclist: Cyclist | undefined, lateral: number, speed: number;
     if (kind === 'car') {
       object = kit.make(CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)]!);
-      lateral = LANE_ONCOMING_CAR;
+      lateral = lanes(drive).oncomingCar;
       speed = between(11, 17);
     } else {
       cyclist = createCyclist(BIKE_COLORS[Math.floor(rnd() * BIKE_COLORS.length)]!, 1.5);
       cyclists.push(cyclist);
       object = cyclist.group;
-      lateral = dir < 0 ? LANE_ONCOMING_BIKE : LANE_SAME_BIKE;
+      lateral = dir < 0 ? lanes(drive).oncomingBike : lanes(drive).sameBike;
       speed = between(5, 9);
     }
     object.rotation.order = 'YXZ';

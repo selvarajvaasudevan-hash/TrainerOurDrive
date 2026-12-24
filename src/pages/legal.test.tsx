@@ -63,7 +63,7 @@ describe('privacy and terms pages', () => {
 
   it('are both marked as dated drafts', () => {
     for (const page of [<PrivacyPage />, <TermsPage />]) {
-      expect(text(page)).toContain('Draft, last updated 11 December 2026');
+      expect(text(page)).toContain('Draft, last updated 23 December 2026');
     }
   });
 

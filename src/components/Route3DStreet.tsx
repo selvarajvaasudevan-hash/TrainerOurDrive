@@ -3,8 +3,13 @@ import { useEffect, useRef } from 'react';
 import type { Route } from '@/route/route';
 import type { MapRider } from './RouteMap';
 import { type Centerline, Tracker, buildCenterline, headingY, makeFrame, roadAt, roadOffset, toLonLat } from './streetGeo';
+import { OsmLoader, osmEnabled, osmNote } from '@/osm/loader';
+import { driveOverride, regionAt, sideSign } from '@/osm/region';
+import { buildOsmChunk } from './streetOsm';
+import { createOsmKit, instancedMesh } from './streetOsmKit';
+import { createShopTexture, createSignTexture } from './streetOsmTextures';
 import { createCyclist, createSky, wheelAngleFor, HORIZON_COLOR, type Cyclist } from './streetRiders';
-import { createTraffic } from './streetTraffic';
+import { createTraffic, lanes } from './streetTraffic';
 import { type SignSpec, createSign, pickPlaceSigns, placeSign } from './streetSigns';
 import { type RouteWithWaypoints, landmarks } from '@/route/routeWaypoints';
 import { TILE_ZOOM, TileStore, lonLatToTile } from './streetTiles';
@@ -22,7 +27,6 @@ export interface Route3DStreetProps {
   onFail?: () => void;
 }
 
-const SELF_LANE = 1.5;
 const CAM_BACK_M = 5.0;
 const CAM_HEIGHT_M = 2.5;
 const LOOK_AHEAD_M = 15;
@@ -41,6 +45,8 @@ const SIGN_PLACE_PAD_M = 400;
 interface ChunkEntry {
   group: THREE.Group;
   sig: string;
+  /** Built from OpenStreetMap data (else the generic scenery). */
+  osm: boolean;
   buildings: number;
   disposables: { dispose(): void }[];
 }
@@ -69,6 +75,7 @@ function tilesFor(cl: Centerline, frame: ReturnType<typeof makeFrame>, d0: numbe
 export function Route3DStreet({ route, distance, riding, others, full = false, onFail }: Route3DStreetProps) {
   const host = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
+  const note = useRef<HTMLDivElement>(null);
   const live = useRef({ distance, riding, others, onFail });
   live.current = { distance, riding, others, onFail };
   const selfTracker = useRef<Tracker | null>(null);
@@ -96,8 +103,8 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
   }, [others]);
 
   useEffect(() => {
-    const el = host.current, labelLayer = labels.current;
-    if (!el || !labelLayer) return;
+    const el = host.current, labelLayer = labels.current, noteEl = note.current;
+    if (!el || !labelLayer || !noteEl) return;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -124,6 +131,24 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     const cl = buildCenterline(route, frame);
     const store = new TileStore(frame);
 
+    // Which side traffic keeps to follows the route's place in the world, and so does the look of the buildings.
+    let latSum = 0, lonSum = 0;
+    for (const p of route.points) (latSum += p.lat), (lonSum += p.lon);
+    const centre = route.points.length ? { lat: latSum / route.points.length, lon: lonSum / route.points.length } : { lat: 0, lon: 0 };
+    const drive = driveOverride(window.location.search) ?? regionAt(centre.lat, centre.lon).drive;
+    const side = sideSign(drive);
+    const lane = lanes(drive);
+
+    // Real surroundings from OpenStreetMap, filled in piece by piece while the ride goes on.
+    const loader = osmEnabled(window.location.search) ? new OsmLoader(route, frame) : null;
+    const osmKit = createOsmKit();
+    const shopTexture = createShopTexture();
+    const showNote = () => {
+      noteEl.textContent = loader ? osmNote(loader.status) ?? '' : '';
+    };
+    loader?.subscribe(showNote);
+    void loader?.start();
+
     const scene = new THREE.Scene();
     scene.fog = new THREE.Fog(HORIZON_COLOR, 140, 560);
     const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 1400);
@@ -144,6 +169,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       walls: new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture, side: THREE.DoubleSide }),
       roofs: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }),
       props: new THREE.MeshLambertMaterial({ vertexColors: true }),
+      shop: new THREE.MeshLambertMaterial({ vertexColors: true, map: shopTexture, side: THREE.DoubleSide }),
       wires: new THREE.LineBasicMaterial({ color: '#2b2b2b' }),
     };
 
@@ -156,9 +182,6 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     };
     const makeChunk = (k: number): void => {
       const [d0, d1] = chunkRange(k);
-      const tiles = chunkTiles(k);
-      store.ensure(tiles);
-      const geo = buildChunk(cl, d0, d1, store.buildingsIn(tiles), k);
       const group = new THREE.Group();
       const disposables: { dispose(): void }[] = [];
       const add = (g: THREE.BufferGeometry | null, m: THREE.Material, cast: boolean, receive: boolean) => {
@@ -169,6 +192,40 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         group.add(mesh);
         disposables.push(g);
       };
+      // Real data where it has arrived for this stretch, the generic scenery until then.
+      if (loader && loader.usable(d0, d1)) {
+        const mid = Math.min(cl.n - 1, Math.round((d0 + d1) / 2 / cl.step));
+        const [lon, lat] = toLonLat(frame, cl.x[mid]!, cl.z[mid]!);
+        const geo = buildOsmChunk({ cl, d0, d1, world: loader.world, look: regionAt(lat, lon).look, drive, seed: k });
+        add(geo.ground, mats.ground, false, true);
+        add(geo.walls, mats.walls, true, true);
+        add(geo.shopWalls, mats.shop, true, true);
+        add(geo.roofs, mats.roofs, true, true);
+        if (geo.signs) {
+          const texture = createSignTexture(geo.signNames);
+          const material = new THREE.MeshLambertMaterial({ map: texture, side: THREE.DoubleSide });
+          add(geo.signs, material, false, false);
+          disposables.push(texture, material);
+        }
+        for (const [batch, geometry, cast] of [
+          [geo.trees, osmKit.tree, true],
+          [geo.lamps, osmKit.lamp, true],
+          [geo.signals, osmKit.signal, true],
+          [geo.cars, osmKit.car, true],
+        ] as const) {
+          const mesh = instancedMesh(osmKit, geometry, batch, cast);
+          if (mesh) {
+            group.add(mesh);
+            disposables.push({ dispose: () => mesh.dispose() });
+          }
+        }
+        scene.add(group);
+        chunks.set(k, { group, sig: loader.signature(d0, d1), osm: true, buildings: geo.counts.buildings, disposables });
+        return;
+      }
+      const tiles = chunkTiles(k);
+      store.ensure(tiles);
+      const geo = buildChunk(cl, d0, d1, store.buildingsIn(tiles), k, drive);
       add(geo.ground, mats.ground, false, true);
       add(geo.walls, mats.walls, true, true);
       add(geo.roofs, mats.roofs, true, true);
@@ -178,7 +235,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         disposables.push(geo.wires);
       }
       scene.add(group);
-      chunks.set(k, { group, sig: store.signature(tiles), buildings: geo.counts.buildings, disposables });
+      chunks.set(k, { group, sig: store.signature(tiles) + '|' + (loader?.signature(d0, d1) ?? ''), osm: false, buildings: geo.counts.buildings, disposables });
     };
     const dropChunk = (k: number): void => {
       const c = chunks.get(k);
@@ -223,7 +280,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     const self: Cyclist = createCyclist(SELF_COLOR, 1.5);
     self.group.rotation.order = 'YXZ';
     scene.add(self.group);
-    const traffic = createTraffic(scene, cl, Math.round(cl.totalDistance) + 1, live.current.distance);
+    const traffic = createTraffic(scene, cl, Math.round(cl.totalDistance) + 1, live.current.distance, { drive });
     // Riding style, smoothed so the rider eases between postures.
     const style = { grade: 0, speed: 0, stand: 0, tuck: 0, mode: 'sit' as 'sit' | 'climb' | 'sprint' | 'descent' };
     const gp = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
@@ -257,7 +314,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
           label.className = 'street-label';
           label.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;font:700 15px/1 "Barlow Condensed","Arial Narrow",Arial,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#fff;text-shadow:0 0 3px #000,0 1px 4px #000,0 0 8px rgba(0,0,0,.6);display:none;will-change:transform';
           labelLayer.appendChild(label);
-          const lane = 0.5 + (hashString(r.id + 'lane') % 100) / 100 * 2.2;
+          const lane = (0.5 + (hashString(r.id + 'lane') % 100) / 100 * 2.2) * side;
           p = { cyclist, label, lane, color, wheel: 0, last: -1 };
           peers.set(r.id, p);
         }
@@ -313,6 +370,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       selfTracker.current = tracker;
       const d = Math.min(cl.totalDistance, Math.max(0, isRiding ? tracker.at(now) : live.current.distance));
 
+      loader?.setRiderDistance(d);
       // World: make the chunks around the rider, a few per frame.
       const first = Math.max(0, Math.floor((d - BEHIND_M) / CHUNK_M)), last = Math.floor(Math.min(cl.totalDistance, d + AHEAD_M) / CHUNK_M);
       let spent = 0;
@@ -328,7 +386,9 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         lastSig = now;
         // Tiles that arrived since a chunk was built: rebuild it with its buildings.
         for (const [k, c] of chunks) {
-          if (store.signature(chunkTiles(k)) === c.sig) continue;
+          const [c0, c1] = chunkRange(k);
+          const sig = c.osm ? (loader?.signature(c0, c1) ?? '') : store.signature(chunkTiles(k)) + '|' + (loader?.signature(c0, c1) ?? '');
+          if (sig === c.sig && !(loader && !c.osm && loader.usable(c0, c1))) continue;
           if (performance.now() - t0 > BUILD_BUDGET_MS) break;
           dropChunk(k);
           makeChunk(k);
@@ -336,7 +396,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       }
 
       // Me.
-      roadOffset(cl, d, SELF_LANE, rp);
+      roadOffset(cl, d, lane.rider, rp);
       const base = roadAt(cl, d, cp);
       self.group.position.set(rp.x, rp.y, rp.z);
       self.group.rotation.y = headingY(base);
@@ -397,9 +457,9 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
 
       // Camera: behind and above me, looking down the road.
       const back = d < CAM_BACK_M ? CAM_BACK_M - d : 0;
-      roadOffset(cl, Math.max(0, d - CAM_BACK_M), SELF_LANE, cp);
+      roadOffset(cl, Math.max(0, d - CAM_BACK_M), lane.rider, cp);
       camera.position.set(cp.x - base.tx * back, cp.y + CAM_HEIGHT_M, cp.z - base.tz * back);
-      roadOffset(cl, Math.min(cl.totalDistance, d + LOOK_AHEAD_M), SELF_LANE * 0.5, cp);
+      roadOffset(cl, Math.min(cl.totalDistance, d + LOOK_AHEAD_M), lane.rider * 0.5, cp);
       lookTarget.set(cp.x, cp.y + 1.1, cp.z);
       if (firstFrame) look.copy(lookTarget);
       else look.lerp(lookTarget, 1 - Math.exp(-dt / 0.18));
@@ -436,6 +496,14 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         dl('data-street-signs', [...signs.values()].map((s) => `${s.spec.name}@${Math.round(s.spec.d)}`).join('|'));
         dl('data-street-style', style.mode);
         dl('data-street-quality', quality);
+        dl('data-street-drive', drive);
+        dl('data-street-osm', loader ? loader.status.phase : 'off');
+        dl('data-street-osm-error', loader?.status.lastError ?? '');
+        dl('data-street-osm-pieces', loader ? `${loader.status.done}/${loader.status.total}` : '0/0');
+        dl('data-street-osm-chunks', [...chunks.values()].filter((c) => c.osm).length);
+        dl('data-street-frame-ms', frameMs.toFixed(1));
+        dl('data-street-calls', renderer.info.render.calls);
+        dl('data-street-triangles', renderer.info.render.triangles);
       }
     };
     raf = requestAnimationFrame(frameFn);
@@ -444,6 +512,9 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       cancelAnimationFrame(raf);
       ro.disconnect();
       store.dispose();
+      loader?.dispose();
+      osmKit.dispose();
+      shopTexture.dispose();
       for (const k of [...chunks.keys()]) dropChunk(k);
       traffic.dispose();
       for (const s of signs.values()) s.sign.dispose();
@@ -466,6 +537,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     <div className={full ? 'route-map route-map--full' : 'route-map'}>
       <div ref={host} className="route-map__canvas" role="img" aria-label="Street view of the route" />
       <div ref={labels} style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none' }} />
+      <div ref={note} className="street-osm-note" style={{ position: 'absolute', left: 6, bottom: 4, fontSize: 11, color: '#fff', textShadow: '0 0 3px #000, 0 0 6px #000', pointerEvents: 'none' }} />
       <div style={{ position: 'absolute', right: 6, bottom: 4, fontSize: 11, color: '#fff', textShadow: '0 0 3px #000, 0 0 6px #000', pointerEvents: 'none' }}>
         © OpenStreetMap contributors · OpenFreeMap
       </div>

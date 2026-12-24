@@ -31,6 +31,10 @@ export function PrivacyPage() {
           heart rate;
         </li>
         <li>where you got to in an unfinished ride, so you can resume it after a reload;</li>
+        <li>
+          map details downloaded for a route's street view (buildings, roads and trees around it), so they needn't be
+          downloaded again, in the browser's IndexedDB;
+        </li>
         <li>if you sign in, the token that keeps you signed in.</li>
       </ul>
       <p>
@@ -105,6 +109,16 @@ export function PrivacyPage() {
           <a href="https://www.maptiler.com/privacy-policy/">MapTiler</a>: the small satellite map on the ride screen.
         </li>
       </ul>
+
+      <h3>Street view map details</h3>
+      <p>
+        When you use the street view, your browser sends the area around your route (the boundaries of small boxes along
+        it) to the <a href="https://wiki.osmfoundation.org/wiki/Privacy_Policy">OpenStreetMap</a> Overpass service, at
+        overpass-api.de or a public mirror such as overpass.openstreetmap.fr, to download the real buildings, roads and
+        trees there. The service can therefore tell roughly where your route is and, like any website you visit, receives
+        your IP address and browser details. The request goes straight from your browser: it doesn't pass through us. The
+        details are stored only in your browser, where Diagnostics can clear them.
+      </p>
 
       <h2>Services we rely on</h2>
       <ul>

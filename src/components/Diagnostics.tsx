@@ -1,6 +1,7 @@
 import { PROTOCOL_LABEL } from '@/ble/types';
 import { describeService } from '@/ble/uuids';
 import { useLive } from '@/store/live';
+import { MapCacheControl } from './MapCacheControl';
 import { SourceNotice } from './SourceNotice';
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour12: false });
@@ -53,6 +54,8 @@ export function Diagnostics() {
           ? log.map((e) => `${time(e.at)}  ${e.level.toUpperCase().padEnd(5)} ${e.message}`).join('\n')
           : 'Nothing logged yet.'}
       </pre>
+
+      <MapCacheControl />
 
       <h3>About</h3>
       <SourceNotice />

@@ -36,6 +36,9 @@ function save(s: Saved): void {
 interface OverlayState extends Saved {
   /** The satellite map couldn't load this visit (bad key, no tiles): its panel stays hidden. */
   satelliteFailed: boolean;
+  /** The street view's settings popover is open. Not saved. */
+  lookOpen: boolean;
+  setLookOpen(open: boolean): void;
   toggle(id: PanelId): void;
   toggleHidden(): void;
   setSatelliteFailed(): void;
@@ -44,6 +47,8 @@ interface OverlayState extends Saved {
 export const useOverlay = create<OverlayState>()((set, get) => ({
   ...load(),
   satelliteFailed: false,
+  lookOpen: false,
+  setLookOpen: (lookOpen) => set({ lookOpen }),
   toggle: (id) => {
     const collapsed = { ...get().collapsed, [id]: !get().collapsed[id] };
     set({ collapsed });
@@ -51,7 +56,7 @@ export const useOverlay = create<OverlayState>()((set, get) => ({
   },
   toggleHidden: () => {
     const hidden = !get().hidden;
-    set({ hidden });
+    set({ hidden, lookOpen: false });
     save({ hidden, collapsed: get().collapsed });
   },
   setSatelliteFailed: () => set({ satelliteFailed: true }),

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { STALE_AFTER_MS } from '@/config';
 import { useNow } from '@/hooks/useNow';
 import { useOtherRiders } from '@/hooks/useOtherRiders';
@@ -19,13 +19,25 @@ import { OverlayPanel } from './overlay/OverlayPanel';
 import { useOverlay } from './overlay/overlayState';
 import { SatelliteMap } from './overlay/SatelliteMap';
 import { confirmStart, formatTime } from './RidePanel';
-import { RouteMapSwitch } from './RouteMapSwitch';
+import { type Mode, RouteMapSwitch } from './RouteMapSwitch';
+import { StreetSettingsButton } from './StreetLookControls';
 import { SpinterraLogo } from './SpinterraLogo';
 
 /** Zoom level the map moves to when it starts following you (street level). */
 const FOLLOW_ZOOM = 15;
 
 const fresh = (r: Reading | null, now: number): number | null => (r && now - r.at <= STALE_AFTER_MS ? r.value : null);
+
+/** The ride view's keys. Esc closes the street view's settings first, and only leaves the ride when they are shut. */
+export function onRideKey(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey'>): void {
+  const overlay = useOverlay.getState();
+  if (e.key === 'Escape') {
+    if (overlay.lookOpen) overlay.setLookOpen(false);
+    else closeRideView();
+  }
+  // O: overlay on/off (e.g. to compare the frame rate with and without it).
+  if ((e.key === 'o' || e.key === 'O') && !e.ctrlKey && !e.metaKey && !e.altKey) overlay.toggleHidden();
+}
 
 /**
  * Full-screen ride view: the map fills the screen, with your numbers along
@@ -42,15 +54,10 @@ export function RideView() {
     if (!open) return;
     document.body.classList.add('ride-view-open');
     // In browser full screen the browser handles Esc itself (see rideView.ts).
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRideView();
-      // O: overlay on/off (e.g. to compare the frame rate with and without it).
-      if ((e.key === 'o' || e.key === 'O') && !e.ctrlKey && !e.metaKey && !e.altKey) useOverlay.getState().toggleHidden();
-    };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onRideKey);
     return () => {
       document.body.classList.remove('ride-view-open');
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onRideKey);
     };
   }, [open]);
 
@@ -70,10 +77,10 @@ interface LayoutProps {
  * along the bottom. Every panel folds away; the whole overlay switches off with O.
  */
 export function RideViewLayout({ route, ride, others }: LayoutProps) {
+  const [view, setView] = useState<Mode | null>(null);
   const hidden = useOverlay((s) => s.hidden);
   const profileCollapsed = useOverlay((s) => s.collapsed.profile === true);
   const satelliteFailed = useOverlay((s) => s.satelliteFailed);
-  const toggleHidden = useOverlay((s) => s.toggleHidden);
   const inRoom = useRoom((s) => s.status === 'joined');
   const showSatellite = mapTilerKey() !== null && !satelliteFailed;
   const showProfile = !hidden && !profileCollapsed;
@@ -91,6 +98,7 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
         others={others}
         full
         followZoom={FOLLOW_ZOOM}
+        onView={setView}
       />
 
       {!hidden && (
@@ -104,15 +112,7 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
         </div>
       )}
 
-      <div className="rv-actions">
-        <SpinterraLogo size={28} />
-        <button type="button" className="btn btn--secondary" onClick={toggleHidden} title="Show or hide the overlay (O)">
-          {hidden ? 'Show overlay' : 'Hide overlay'}
-        </button>
-        <button type="button" className="btn btn--secondary" onClick={closeRideView}>
-          ✕ Exit <span className="muted">(Esc)</span>
-        </button>
-      </div>
+      <RideActions view={view} hidden={hidden} />
 
       {!hidden && (showSatellite || inRoom) && (
         <div className="rv-right">
@@ -153,6 +153,23 @@ export function RideViewLayout({ route, ride, others }: LayoutProps) {
         )}
         <Controls ride={ride} route={route} />
       </div>
+    </div>
+  );
+}
+
+/** Top right: the street view's settings (in that view only), the overlay switch and the way out. */
+export function RideActions({ view, hidden }: { view: Mode | null; hidden: boolean }) {
+  const toggleHidden = useOverlay((s) => s.toggleHidden);
+  return (
+    <div className="rv-actions">
+      <SpinterraLogo size={28} />
+      {view === 'street' && !hidden && <StreetSettingsButton />}
+      <button type="button" className="btn btn--secondary" onClick={toggleHidden} title="Show or hide the overlay (O)">
+        {hidden ? 'Show overlay' : 'Hide overlay'}
+      </button>
+      <button type="button" className="btn btn--secondary" onClick={closeRideView}>
+        ✕ Exit <span className="muted">(Esc)</span>
+      </button>
     </div>
   );
 }

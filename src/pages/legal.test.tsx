@@ -63,7 +63,7 @@ describe('privacy and terms pages', () => {
 
   it('are both marked as dated drafts', () => {
     for (const page of [<PrivacyPage />, <TermsPage />]) {
-      expect(text(page)).toContain('Draft, last updated 23 December 2026');
+      expect(text(page)).toContain('Draft, last updated 1 January 2027');
     }
   });
 
@@ -72,6 +72,7 @@ describe('privacy and terms pages', () => {
     for (const s of ['Supabase', 'local storage', 'OpenFreeMap', 'OpenStreetMap', 'MapTiler', 'Vercel', 'heart rate']) {
       expect(t).toContain(s);
     }
+    expect(t).toContain('trainerourdrive.streetLook');
     expect(t).toContain("we don't sell or rent your data");
     expect(t).toContain('deleted automatically after 30 days');
     expect(t).toContain('within 30 days');

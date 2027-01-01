@@ -27,6 +27,10 @@ export function PrivacyPage() {
         <li>your rider weight, bike weight and wheel size, and the name you use in group rooms;</li>
         <li>app settings, such as trainer difficulty, map view, screen layout, voice warnings and video timing;</li>
         <li>
+          how you like the street view to look (time of day, quality, and real map details on or off), under the name
+          trainerourdrive.streetLook; it is never sent to us or to a group room;
+        </li>
+        <li>
           your latest ride: the route's name, and for each second your position on the route, speed, power, cadence and
           heart rate;
         </li>

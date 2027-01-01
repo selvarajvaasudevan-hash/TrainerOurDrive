@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import type { Route } from '@/route/route';
 import type { MapRider } from './RouteMap';
 import { type Centerline, Tracker, buildCenterline, earlierLeg, headingY, makeFrame, roadAt, roadOffset, toLonLat } from './streetGeo';
-import { OsmLoader, osmDebugEnabled, osmEnabled, osmNote } from '@/osm/loader';
+import { OsmLoader, osmDebugEnabled, osmNote } from '@/osm/loader';
 import { driveOverride, regionAt, sideSign } from '@/osm/region';
 import { type OsmDebugRecord, buildOsmChunk } from './streetOsm';
 import { createOsmKit, instancedMesh } from './streetOsmKit';
@@ -15,8 +15,8 @@ import { type RouteWithWaypoints, landmarks } from '@/route/routeWaypoints';
 import { TILE_ZOOM, TileStore, lonLatToTile } from './streetTiles';
 import { CHUNK_M, buildChunk, createWindowTexture, hashString } from './streetWorld';
 import { SELF_COLOR, riderColor } from './riderColors';
-import { OLD_LOOK, QUALITY, QualityGovernor, hazeFor, lookEnabled, qualityOverride, startingQuality, todOverride } from './streetAtmosphere';
-import { createStreetLook, meanColor, shadeCrowns, shadeWallBases, varyColors } from './streetLook';
+import { OLD_LOOK, QUALITY, QualityGovernor, Throttled, effectiveLook, hazeFor, lookEnabled, startingQuality } from './streetAtmosphere';
+import { SHOP_GLASS, WINDOW_GLASS, createStreetLook, greenGrass, leafColors, meanColor, shadeCrowns, shadeWallBases, varyColors } from './streetLook';
 import { useStreetSettings } from './streetSettings';
 
 export interface Route3DStreetProps {
@@ -39,6 +39,10 @@ const KEEP_BEHIND_M = 420;
 const KEEP_AHEAD_M = 950;
 const LABEL_RANGE_M = 90;
 const BUILD_BUDGET_MS = 12;
+/** The look changes at most this often, however fast somebody clicks: the sky's light is worked out again each time. */
+const LOOK_GAP_MS = 350;
+/** ...and the scenery, which is built again. */
+const SCENERY_GAP_MS = 1500;
 const SIGN_AHEAD_M = 650;
 const SIGN_BEHIND_M = 40;
 const SIGN_KEEP_BEHIND_M = 150;
@@ -189,17 +193,22 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     }
     // `?look=0`: the old look, untouched.
     const newLook = lookEnabled(window.location.search);
-    const fixedQuality = qualityOverride(window.location.search);
+    const settings = () => effectiveLook(useStreetSettings.getState(), window.location.search);
+    let wanted = settings();
     const governor = new QualityGovernor(
-      fixedQuality ??
-        startingQuality({
-          coarsePointer: window.matchMedia?.('(pointer: coarse)').matches ?? false,
-          screenMin: Math.min(window.screen.width, window.screen.height),
-          memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
-          cores: navigator.hardwareConcurrency,
-        }),
+      startingQuality({
+        coarsePointer: window.matchMedia?.('(pointer: coarse)').matches ?? false,
+        screenMin: Math.min(window.screen.width, window.screen.height),
+        memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+        cores: navigator.hardwareConcurrency,
+      }),
     );
-    const pixelRatio = () => Math.min(window.devicePixelRatio || 1, newLook ? QUALITY[governor.tier].maxPixelRatio : OLD_LOOK.maxPixelRatio);
+    if (newLook) useStreetSettings.getState().setAutoNow(governor.tier);
+    const tier = () => (wanted.quality === 'auto' ? governor.tier : wanted.quality);
+    const time = new Throttled(wanted.timeOfDay, LOOK_GAP_MS);
+    const quality3d = new Throttled(tier(), LOOK_GAP_MS);
+    const scenery = new Throttled(wanted.osm, SCENERY_GAP_MS);
+    const pixelRatio = () => Math.min(window.devicePixelRatio || 1, newLook ? QUALITY[tier()].maxPixelRatio : OLD_LOOK.maxPixelRatio);
     renderer.setPixelRatio(pixelRatio());
     renderer.setClearColor(HORIZON_COLOR);
     renderer.shadowMap.enabled = true;
@@ -227,14 +236,21 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     const lane = lanes(drive);
 
     // Real surroundings from OpenStreetMap, filled in piece by piece while the ride goes on.
-    const loader = osmEnabled(window.location.search) ? new OsmLoader(route, frame) : null;
+    let loader: OsmLoader | null = null;
     const osmKit = createOsmKit();
     const shopTexture = createShopTexture();
     const showNote = () => {
       noteEl.textContent = loader ? osmNote(loader.status) ?? '' : '';
     };
-    loader?.subscribe(showNote);
-    void loader?.start();
+    /** Real map details on or off. Turned off, downloading stops too; the chunks then see they are out of date. */
+    const showOsm = (on: boolean) => {
+      loader?.dispose();
+      loader = on ? new OsmLoader(route, frame) : null;
+      loader?.subscribe(showNote);
+      void loader?.start();
+      showNote();
+    };
+    showOsm(wanted.osm);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(62, 1, 0.3, OLD_LOOK.cameraFar);
@@ -242,14 +258,19 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       ? createStreetLook(renderer, scene, camera, {
           haze: hazeFor(regionAt(centre.lat, centre.lon).look, centre.lat),
           lat: centre.lat,
-          tod: todOverride(window.location.search) ?? useStreetSettings.getState().timeOfDay,
-          quality: governor.tier,
+          tod: wanted.timeOfDay,
+          quality: tier(),
         })
       : null;
     const old = newLook ? null : createOldLook(scene);
-    // The setting in Diagnostics takes effect at once, unless the address says otherwise.
-    const unsubscribe = useStreetSettings.subscribe((s, was) => {
-      if (s.timeOfDay !== was.timeOfDay && !todOverride(window.location.search)) fx?.setTimeOfDay(s.timeOfDay);
+    // Changes made while riding (the popover, Diagnostics). The frame loop picks them up.
+    const unsubscribe = useStreetSettings.subscribe(() => {
+      const was = wanted;
+      wanted = settings();
+      if (wanted.quality === 'auto' && was.quality !== 'auto') governor.restart();
+      time.ask(wanted.timeOfDay);
+      quality3d.ask(tier());
+      scenery.ask(wanted.osm);
     });
 
     const windowTexture = createWindowTexture();
@@ -263,8 +284,8 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     };
     if (fx) {
       fx.grain(mats.ground);
-      fx.glass(mats.walls);
-      fx.glass(mats.shop);
+      fx.glass(mats.walls, WINDOW_GLASS);
+      fx.glass(mats.shop, SHOP_GLASS);
     }
     /** Where the middle of a chunk is and how far it reaches along the road. */
     const placeOf = (k: number) => {
@@ -295,6 +316,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         if (!g) return;
         if (fx) {
           if (m === mats.ground) {
+            greenGrass(g);
             varyColors(g, 46, 0.07, 1);
             const i0 = Math.floor(d0 / cl.step), i1 = Math.min(cl.n - 1, Math.ceil(d1 / cl.step));
             extra.land = meanColor(g, (x, z) => {
@@ -351,6 +373,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
               if (geometry === osmKit.tree) {
                 mesh.material = fx.trees.material;
                 mesh.geometry = fx.trees.far;
+                if (batch.colors) mesh.instanceColor = new THREE.InstancedBufferAttribute(leafColors(batch.colors), 3);
                 extra.trees = mesh;
               }
               const size = geometry === osmKit.car ? [2.6, 5.4] : geometry === osmKit.tree ? [4.6, 4.6] : null;
@@ -545,6 +568,15 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       selfTracker.current = tracker;
       const d = Math.min(cl.totalDistance, Math.max(0, isRiding ? tracker.at(now) : live.current.distance));
 
+      const newTime = time.take(now), newTier = quality3d.take(now), newScenery = scenery.take(now);
+      if (newTime) fx?.setTimeOfDay(newTime);
+      if (newTier && fx) {
+        fx.setQuality(newTier);
+        renderer.setPixelRatio(pixelRatio());
+        resize();
+      }
+      if (newScenery !== undefined) showOsm(newScenery);
+
       loader?.setRiderDistance(d);
       // World: make the chunks around the rider, a few per frame.
       const first = Math.max(0, Math.floor((d - BEHIND_M) / CHUNK_M)), last = Math.floor(Math.min(cl.totalDistance, d + AHEAD_M) / CHUNK_M);
@@ -681,10 +713,9 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       // If this computer struggles, turn the costly parts off.
       frameMs = frameMs * 0.92 + (performance.now() - t0 + dt * 0) * 0.08;
       if (fx) {
-        if (!fixedQuality && isRiding && governor.frame(rawMs)) {
-          fx.setQuality(governor.tier);
-          renderer.setPixelRatio(pixelRatio());
-          resize();
+        if (wanted.quality === 'auto' && isRiding && governor.frame(rawMs)) {
+          useStreetSettings.getState().setAutoNow(governor.tier);
+          quality3d.ask(governor.tier);
         }
       } else if (quality > 0 && dt > 0.045) slow++;
       else slow = Math.max(0, slow - 1);
@@ -733,6 +764,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       peers.forEach((p) => p.cyclist.dispose());
       peers.clear();
       unsubscribe();
+      useStreetSettings.getState().setAutoNow(null);
       fx?.dispose();
       old?.dispose();
       windowTexture.dispose();

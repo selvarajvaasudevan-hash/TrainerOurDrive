@@ -1,3 +1,4 @@
+import { useOverlay } from '@/components/overlay/overlayState';
 import { useRide } from '@/store/ride';
 
 /**
@@ -39,7 +40,9 @@ if (typeof document !== 'undefined') {
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && enteredFullscreen) {
       enteredFullscreen = false;
-      useRide.getState().setViewOpen(false);
+      // With the settings popover open, Esc was meant for that: close it and stay in the ride, in the window.
+      if (useOverlay.getState().lookOpen) useOverlay.getState().setLookOpen(false);
+      else useRide.getState().setViewOpen(false);
     }
   });
 }

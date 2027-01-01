@@ -23,7 +23,7 @@ import type { Route3DStreetProps } from './Route3DStreet';
 import { RouteVideo } from './RouteVideo';
 
 type MapProps = ComponentProps<typeof RouteMap>;
-type Mode = '2d' | '3d' | 'street' | 'video';
+export type Mode = '2d' | '3d' | 'street' | 'video';
 
 const MODES: { id: Mode; label: string }[] = [
   { id: '2d', label: 'Flat' },
@@ -98,7 +98,7 @@ const FALLBACKS: Record<Mode, Mode[]> = {
 /** Views that draw with WebGL. The flat map and the video don't need it. */
 const NEEDS_WEBGL: Mode[] = ['3d', 'street'];
 
-export function RouteMapSwitch(props: MapProps) {
+export function RouteMapSwitch({ onView, ...props }: MapProps & { /** Told which view is on screen. */ onView?: (view: Mode) => void }) {
   const [mode, setMode] = useState<Mode>(loadMode);
   // Views that failed to start in this browser. Each falls back to the next one down.
   const [failed, setFailed] = useState<Mode[]>([]);
@@ -118,6 +118,8 @@ export function RouteMapSwitch(props: MapProps) {
   // A saved choice this route can't show (no video timing, no WebGL) quietly becomes the next one down.
   const wanted: Mode = FALLBACKS[mode].find(available) ?? '2d';
   const use: Mode = FALLBACKS[wanted].find((m) => available(m) && !failed.includes(m)) ?? '2d';
+
+  useEffect(() => onView?.(use), [onView, use]);
 
   const choose = (next: Mode) => {
     setMode(next);

@@ -131,6 +131,8 @@ export const hazeColor = (haze: Haze, tod: TimeOfDay): string => mixHex(haze.col
 export type Quality = 'high' | 'medium' | 'low' | 'off';
 export const QUALITIES: readonly Quality[] = ['high', 'medium', 'low', 'off'];
 
+export const QUALITY_LABEL: Record<Quality, string> = { high: 'High', medium: 'Medium', low: 'Low', off: 'Shadows off' };
+
 export interface QualityTier {
   /** Shadow map size, or 0 for no shadow map (soft blobs under things instead). */
   shadowMap: number;
@@ -189,6 +191,12 @@ export class QualityGovernor {
   private settled = false;
   constructor(public tier: Quality) {}
 
+  /** Forget what was measured (somebody else was choosing for a while), and keep the tier. */
+  restart(): void {
+    this.avg = 16;
+    this.seen = this.slow = this.before = 0;
+  }
+
   /** Takes the time since the last frame; true when the tier changed. */
   frame(ms: number): boolean {
     // A hidden tab or a one-off stall says nothing about the drawing.
@@ -210,6 +218,57 @@ export class QualityGovernor {
     this.tier = next;
     this.seen = this.slow = 0;
     return true;
+  }
+}
+
+// ---- what the rider chose ----
+
+export type QualityChoice = 'auto' | Quality;
+
+export interface LookSettings {
+  timeOfDay: TimeOfDay;
+  quality: QualityChoice;
+  /** Real buildings, roads and trees from OpenStreetMap, where there are any. */
+  osm: boolean;
+}
+export const DEFAULT_LOOK: LookSettings = { timeOfDay: DEFAULT_TIME_OF_DAY, quality: 'auto', osm: true };
+
+/** What the page's address fixes for this visit: `?tod=`, `?q=` and `?osm=0`. */
+export function lookFromUrl(search: string): Partial<LookSettings> {
+  const tod = todOverride(search), quality = qualityOverride(search);
+  return {
+    ...(tod ? { timeOfDay: tod } : {}),
+    ...(quality ? { quality } : {}),
+    ...(new URLSearchParams(search).get('osm') === '0' ? { osm: false } : {}),
+  };
+}
+
+/** The settings in force: the address wins over what was saved. */
+export const effectiveLook = (saved: LookSettings, search: string): LookSettings => ({
+  timeOfDay: saved.timeOfDay,
+  quality: saved.quality,
+  osm: saved.osm,
+  ...lookFromUrl(search),
+});
+
+/**
+ * Hands over the latest value asked for, at most once every `gapMs`: clicking quickly through the
+ * choices then costs one change at the start and one at the end, not one each.
+ */
+export class Throttled<T> {
+  private at = -Infinity;
+  private want: T;
+  constructor(private current: T, private readonly gapMs: number) {
+    this.want = current;
+  }
+  ask(v: T): void {
+    this.want = v;
+  }
+  /** The value to change to now, or undefined when there is nothing to do yet. */
+  take(now: number): T | undefined {
+    if (this.want === this.current || now - this.at < this.gapMs) return undefined;
+    this.at = now;
+    return (this.current = this.want);
   }
 }
 

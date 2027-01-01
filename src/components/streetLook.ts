@@ -32,6 +32,38 @@ export function noiseField(size = NOISE_SIZE, seed = 11): Float32Array {
   return out;
 }
 
+/** How much a frame shines next to its glass. Near-black bars a pixel wide would shimmer along a whole street. */
+const FRAME = 150;
+/**
+ * What shines in the window and shopfront pictures (createWindowTexture, createShopTexture): x, y, w, h in px
+ * of 96 from the top left, and how much (255 is glass). Later ones go on top: first the frame, then its panes.
+ */
+export const WINDOW_GLASS = [[26, 22, 44, 52, FRAME], [29, 25, 17, 46, 255], [50, 25, 17, 46, 255]] as const;
+export const SHOP_GLASS = [[6, 10, 84, 74, FRAME], [9, 13, 78, 62, 255]] as const;
+
+/**
+ * A picture of how much each part shines, 0 on the wall. A picture of its own, so that it can be blurred with distance like any other:
+ * working out "is this glass?" from the colour of an already blurred window gave dots and broken edges.
+ */
+export function glassMask(panes: readonly (readonly [number, number, number, number, number])[], size = 96): Uint8Array {
+  const data = new Uint8Array(size * size);
+  // The first row of a data texture is the bottom one.
+  for (const [x, y, w, h, shine] of panes) for (let j = y; j < y + h; j++) data.fill(shine, (size - 1 - j) * size + x, (size - 1 - j) * size + x + w);
+  return data;
+}
+
+function createMaskTexture(panes: Parameters<typeof glassMask>[0], anisotropy: number): THREE.DataTexture {
+  const t = new THREE.DataTexture(glassMask(panes), 96, 96, THREE.RedFormat);
+  t.unpackAlignment = 1;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = anisotropy;
+  t.needsUpdate = true;
+  return t;
+}
+
 function createNoiseTexture(): THREE.DataTexture {
   const f = noiseField();
   const data = new Uint8Array(f.length);
@@ -94,8 +126,43 @@ export function shadeCrowns(geo: THREE.BufferGeometry): void {
   for (let i = 0; i < c.count; i++) if (isLeaf(c, i)) scaleColor(c, i, 0.9 + 0.35 * n.getY(i));
 }
 
-/** Crown colour before the tint each tree has: the two together make an olive green. */
-const LEAF: [number, number, number] = [0.25, 0.25, 0.17];
+// ---- greens ----
+
+/** What leaves and open grass look like (HSL as on a screen, all 0..1), and how far one tree may be from it. */
+export const LEAF_GREEN = { h: 92 / 360, s: 0.4, l: 0.36 };
+export const GRASS_GREEN = { h: 88 / 360, s: 0.34 };
+export const GREEN_RANGE = { h: 10 / 360, s: 0.08, l: 0.08 };
+/** The tints the scenery gives its trees: the middle of each range and half its width. */
+const TREE_TINT = { h: [0.27, 0.025], s: [0.5, 0.05], l: [0.5, 0.1] } as const;
+const hsl = { h: 0, s: 0, l: 0 };
+const within = (v: number, [mid, half]: readonly [number, number]) => Math.min(1, Math.max(-1, (v - mid) / half));
+
+/** Turns the trees' tints (3 numbers each, linear) into leaf colours: trees still differ, but each one is plainly green. */
+export function leafColors(tints: Float32Array): Float32Array {
+  const c = new THREE.Color(), out = new Float32Array(tints.length);
+  for (let i = 0; i < tints.length; i += 3) {
+    c.setRGB(tints[i]!, tints[i + 1]!, tints[i + 2]!).getHSL(hsl);
+    c.setHSL(
+      LEAF_GREEN.h + within(hsl.h, TREE_TINT.h) * GREEN_RANGE.h,
+      LEAF_GREEN.s * (1 + within(hsl.s, TREE_TINT.s) * GREEN_RANGE.s),
+      LEAF_GREEN.l * (1 + within(hsl.l, TREE_TINT.l) * GREEN_RANGE.l),
+      THREE.SRGBColorSpace,
+    );
+    out.set([c.r, c.g, c.b], i);
+  }
+  return out;
+}
+
+/** Open land in hot regions is painted between straw and olive: make it grass. Leaves soil, sand, farmland, paving and paint alone. */
+export function greenGrass(geo: THREE.BufferGeometry): void {
+  const a = geo.getAttribute('color') as Attr, c = new THREE.Color();
+  for (let i = 0; i < a.count; i++) {
+    c.setRGB(a.getX(i), a.getY(i), a.getZ(i)).getHSL(hsl, THREE.SRGBColorSpace);
+    if (hsl.h < 60 / 360 || hsl.h > 80 / 360 || hsl.s < 0.12 || hsl.s > 0.4) continue;
+    c.setHSL(GRASS_GREEN.h, GRASS_GREEN.s, hsl.l * 0.94, THREE.SRGBColorSpace);
+    a.setXYZ(i, c.r, c.g, c.b);
+  }
+}
 const CLUMPS: readonly [x: number, y: number, z: number, rx: number, ry: number][] = [
   [0, 3.35, 0, 1.75, 1.7],
   [0.55, 4.35, -0.35, 1.25, 1.15],
@@ -110,13 +177,13 @@ export function createTreeGeometry(fine: boolean): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], col: number[] = [];
   const trunk = new THREE.CylinderGeometry(0.1, 0.17, 2.4, fine ? 6 : 3, 1, true).translate(0, 1.2, 0).toNonIndexed();
   const tp = trunk.getAttribute('position'), tn = trunk.getAttribute('normal');
-  const bark = new THREE.Color('#8a7358');
+  const bark = new THREE.Color('#8a7358'), leaf = new THREE.Color().setHSL(LEAF_GREEN.h, LEAF_GREEN.s, LEAF_GREEN.l, THREE.SRGBColorSpace);
   for (let i = 0; i < tp.count; i++) {
     const k = 0.9 - 0.25 * tp.getY(i);
     pos.push(tp.getX(i), tp.getY(i), tp.getZ(i));
     nor.push(tn.getX(i), tn.getY(i), tn.getZ(i));
-    // The instance tint is a green; divide most of it out.
-    col.push(bark.r * 2.2 * k, bark.g * 1.3 * k, bark.b * 3.8 * k);
+    // Each tree's own colour is its leaves': divide that out of the trunk.
+    col.push((bark.r / leaf.r) * k, (bark.g / leaf.g) * k, (bark.b / leaf.b) * k);
   }
   trunk.dispose();
   const v = new THREE.Vector3();
@@ -133,8 +200,8 @@ export function createTreeGeometry(fine: boolean): THREE.BufferGeometry {
       const n = new THREE.Vector3(x, (y - 3.5) * 1.1, z).normalize().multiplyScalar(0.7).addScaledVector(v, 0.6).normalize();
       nor.push(n.x, n.y, n.z);
       const up = Math.min(1, Math.max(0, (y - 1.9) / 3.2));
-      const shade = (0.32 + 0.78 * up) * (0.8 + 0.25 * r);
-      col.push(LEAF[0] * shade, LEAF[1] * shade, LEAF[2] * shade);
+      const shade = (0.55 + 0.6 * up) * (0.8 + 0.25 * r);
+      col.push(shade, shade, shade);
     }
     g.dispose();
   });
@@ -298,8 +365,8 @@ export interface StreetLook {
   setTimeOfDay(t: TimeOfDay): void;
   /** Gives a ground material fine, uneven grain. */
   grain(m: THREE.MeshLambertMaterial): void;
-  /** Lets the glass in a wall's picture mirror a little of the sky. */
-  glass(m: THREE.MeshLambertMaterial): void;
+  /** Lets the glass in a wall's picture mirror a little of the sky, and keeps the picture sharp along the street. */
+  glass(m: THREE.MeshLambertMaterial, panes: typeof WINDOW_GLASS | typeof SHOP_GLASS): void;
   /** Trees: near and far ones, and their leafy material. */
   readonly trees: { near: THREE.BufferGeometry; far: THREE.BufferGeometry; material: THREE.MeshLambertMaterial };
   /** Keep the light around the rider (at x, y, z, heading tx, tz) and the sky around the camera. */
@@ -353,6 +420,8 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
   dome.frustumCulled = false;
   scene.add(dome);
 
+  const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const masks: THREE.Texture[] = [];
   const blobs = new Blobs();
   const trees = { near: createTreeGeometry(true), far: createTreeGeometry(false), material: new THREE.MeshLambertMaterial({ vertexColors: true }) };
   trees.material.onBeforeCompile = (shader) => {
@@ -362,7 +431,7 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLeaf = vec2(position.x + position.y * 0.6, position.z - position.y * 0.8) + instanceMatrix[3].xz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vLeaf;\nuniform sampler2D uNoise;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.45 + 1.1 * texture2D(uNoise, vLeaf * 0.13).r;');
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.65 + 0.7 * texture2D(uNoise, vLeaf * 0.13).r;');
   };
   trees.material.customProgramCacheKey = () => 'street-leaves';
   let quality = opts.quality, tod = opts.tod;
@@ -370,17 +439,18 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
   let ambient: THREE.WebGLRenderTarget | null = null;
   const centre = new THREE.Vector3();
 
+  let pmrem: THREE.PMREMGenerator | null = null;
   /** A picture of the sky, blurred once into ambient light. Only again when the time of day changes. */
   const takeAmbient = () => {
     ambient?.dispose();
-    const pmrem = new THREE.PMREMGenerator(renderer);
+    // Kept: making one compiles its shaders, which would be a hitch on every change.
+    pmrem ??= new THREE.PMREMGenerator(renderer);
     const s = new THREE.Scene();
     const m = new THREE.Mesh(domeGeometry, skyMaterial);
     s.add(m);
     u.uAmbient!.value = true;
     ambient = pmrem.fromScene(s, 0.03, 0.1, 50);
     u.uAmbient!.value = false;
-    pmrem.dispose();
   };
 
   const applyLight = () => {
@@ -478,21 +548,35 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       };
       m.customProgramCacheKey = () => 'street-grain';
     },
-    glass(m) {
+    glass(m, panes) {
+      const mask = createMaskTexture(panes, anisotropy);
+      masks.push(mask);
+      if (m.map) {
+        m.map.minFilter = THREE.LinearMipmapLinearFilter;
+        m.map.generateMipmaps = true;
+        m.map.anisotropy = anisotropy;
+        m.map.needsUpdate = true;
+      }
       m.onBeforeCompile = (shader) => {
+        shader.uniforms.uGlass = { value: mask };
         shader.uniforms.uSkyLow = skyLow;
         shader.uniforms.uSkyHigh = skyHigh;
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform vec3 uSkyLow, uSkyHigh;')
+          .replace('#include <common>', '#include <common>\nuniform vec3 uSkyLow, uSkyHigh;\nuniform sampler2D uGlass;')
           .replace(
             '#include <opaque_fragment>',
             `#ifdef USE_MAP
-            // Glass is the only blue in these pictures. Each pane shows more sky the flatter you look along it.
-            float pane = smoothstep(0.01, 0.06, sampledDiffuseColor.b - sampledDiffuseColor.r);
+            // Each pane shows more sky the flatter you look along it.
+            float pane = texture2D(uGlass, vMapUv).r;
+            // Windows a few pixels across: no differences between or within them, which would only flicker.
+            vec2 span = fwidth(vMapUv);
+            float alike = smoothstep(0.06, 0.25, max(span.x, span.y));
             vec2 which = floor(vMapUv);
             float some = fract(sin(dot(which, vec2(12.9898, 78.233))) * 43758.5453);
+            some = mix(some, 0.5, alike);
+            float up = mix(fract(vMapUv.y), 0.5, alike);
             float facing = abs(dot(normalize(vViewPosition), normal));
-            outgoingLight += mix(uSkyLow, uSkyHigh, fract(vMapUv.y)) * pane * (0.1 + 0.22 * some + 0.6 * pow(1.0 - facing, 3.0));
+            outgoingLight += mix(uSkyLow, uSkyHigh, up) * pane * (0.1 + 0.22 * some + 0.6 * pow(1.0 - facing, 3.0));
             #endif
             #include <opaque_fragment>`,
           );
@@ -524,7 +608,9 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
     },
     dispose() {
       ambient?.dispose();
+      pmrem?.dispose();
       noise.dispose();
+      masks.forEach((t) => t.dispose());
       domeGeometry.dispose();
       skyMaterial.dispose();
       blobs.dispose();

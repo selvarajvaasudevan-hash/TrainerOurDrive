@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import {
   BUILT_AHEAD_M, OLD_LOOK, QUALITIES, QUALITY, QualityGovernor, TIMES_OF_DAY, TOD, farPlaneFor, fogAmount, fogDensity, hazeColor, hazeFor,
@@ -38,28 +38,6 @@ describe('time of day', () => {
     expect(todOverride('?tod=evening&q=low')).toBe('evening');
     expect(todOverride('?tod=midnight')).toBeNull();
     expect(todOverride('')).toBeNull();
-  });
-});
-
-describe('the setting in Diagnostics', () => {
-  beforeEach(() => vi.resetModules());
-  const withStorage = async (saved: string | null) => {
-    const kept = new Map<string, string>(saved === null ? [] : [['trainerourdrive.streetTimeOfDay', saved]]);
-    vi.stubGlobal('localStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
-    const { useStreetSettings } = await import('./streetSettings');
-    return { kept, useStreetSettings };
-  };
-  it('starts at late morning, and is kept', async () => {
-    const { kept, useStreetSettings } = await withStorage(null);
-    expect(useStreetSettings.getState().timeOfDay).toBe('morning');
-    useStreetSettings.getState().setTimeOfDay('evening');
-    expect(kept.get('trainerourdrive.streetTimeOfDay')).toBe('evening');
-    vi.unstubAllGlobals();
-  });
-  it('ignores a saved value it does not know', async () => {
-    const { useStreetSettings } = await withStorage('dusk');
-    expect(useStreetSettings.getState().timeOfDay).toBe('morning');
-    vi.unstubAllGlobals();
   });
 });
 

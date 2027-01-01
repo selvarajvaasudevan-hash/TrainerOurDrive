@@ -3,7 +3,7 @@ import { describeService } from '@/ble/uuids';
 import { useLive } from '@/store/live';
 import { MapCacheControl } from './MapCacheControl';
 import { SourceNotice } from './SourceNotice';
-import { StreetLightControl } from './StreetLightControl';
+import { StreetLookOptions } from './StreetLookControls';
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour12: false });
 
@@ -56,7 +56,8 @@ export function Diagnostics() {
           : 'Nothing logged yet.'}
       </pre>
 
-      <StreetLightControl />
+      <h3>Street view look</h3>
+      <StreetLookOptions />
 
       <MapCacheControl />
 

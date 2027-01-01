@@ -313,9 +313,17 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     }
   }
   const isDup = (i: number) => dup[Math.min(n - 1, Math.max(0, i - i0))] === 1;
+  if (inp.debug) {
+    const rows = dup.reduce((a, b) => a + b, 0);
+    if (rows) inp.debug.push({ kind: 'road', id: 0, info: `route road skipped on ${rows} of ${n} rows: same road as an earlier leg drawn by chunk(s) ${[...deps].join(',')}`, built: false, why: 'earlier leg live', y0: NaN, y1: NaN, g0: NaN, g1: NaN, x: cl.x[i0]!, z: cl.z[i0]!, d: 0 });
+  }
 
   // How far out each side of the road an offset can go before the bend folds it over (the inside of a tight turn).
   const { right: capRight, left: capLeft } = bendLimits(cl, i0, i1);
+  if (inp.debug) {
+    const mr = Math.min(...capRight), ml = Math.min(...capLeft);
+    if (mr < 20 || ml < 20) inp.debug.push({ kind: 'road', id: 0, info: `bend: offsets held to ${mr.toFixed(1)} m (right) and ${ml.toFixed(1)} m (left) of the centreline`, built: true, y0: NaN, y1: NaN, g0: NaN, g1: NaN, x: cl.x[i0]!, z: cl.z[i0]!, d: 0 });
+  }
 
   const ground = new Builder(), walls = new Builder(), shop = new Builder(), roofs = new Builder(), props = new Builder(), signs = new Builder();
   const trees = new InstanceList(), lamps = new InstanceList(), signals = new InstanceList(), cars = new InstanceList();
@@ -353,24 +361,54 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     }
   };
 
+  const routeHalfAt = (i: number) => (i >= i0 && i <= i1 ? half(i) : 5);
+  /** Whether the route at sample i is drawn as a road right now: in this chunk, or in another live one. */
+  const routeDrawn = (i: number): boolean => {
+    if (i >= i0 && i <= i1) return true;
+    if (!inp.isLive) return true;
+    const o = Math.floor((i * cl.step) / chunkLen);
+    if (!inp.isLive(o)) return false;
+    deps.add(o);
+    return true;
+  };
+  /** A point on the road of the route, whichever leg of it: nothing stands there. */
+  const inRoad = (x: number, z: number, margin = 0.3): boolean => {
+    const r = nearestRoute(cl, x, z);
+    return r.d < routeHalfAt(r.i) + margin;
+  };
+  /** A point on a road of the route that another, live chunk draws (another leg of the route, at the same height): not for the land to cover. */
+  const onForeignRoad = (x: number, z: number, row: number): boolean => {
+    const r = nearestRoute(cl, x, z);
+    // Another stretch of the route (well away along it from this row: the other side of a hairpin, another leg) that is drawn.
+    return Math.abs(r.i - row) > 8 && r.d < routeHalfAt(r.i) + SIDEWALK_WIDTH + 1.5 && routeDrawn(r.i);
+  };
+
   // ---- ground: land cover on both sides, in a grid that follows the road ----
   const [near, far] = GROUND_BY_LOOK[look];
   const stride = 2;
   const rows: number[] = [];
   for (let i = i0; i < i1; i += stride) rows.push(i);
   rows.push(i1);
+  const landXZ = new Map<number, [number, number]>();
+  const rowOf = new Map<number, number>();
   const landVertex = (i: number, s: -1 | 1, off: number): { idx: number; cls: number } => {
     const lateral = s * (outer(i, s) - 0.05 + off);
     const [x, yRoad, z] = at(i, lateral, 0);
     if (off > 0 && !ownSide(x, z)) return { idx: -1, cls: 0 };
-    // One ground for the whole route: further from the road it is the shared surface, at the road it is the road.
-    const y = yRoad + (groundAt(cl, x, z, near0, near1) - yRoad) * Math.min(1, off / 8);
+    if (off > 0 && onForeignRoad(x, z, i)) return { idx: -1, cls: 0 };
+    // One ground for the whole route, the same height function the road and the rider are on. Not pinned
+    // to this row's road height: at a hairpin this row's offsets land on top of another leg of the route.
+    void yRoad;
+    const y = groundAt(cl, x, z, near0, near1);
     const cls = world.landAt(x, z);
     const t = Math.min(1, off / 120);
     const base = cls && LAND_COLOR[cls] ? col(LAND_COLOR[cls]!) : col(near).clone().lerp(col(far), t);
     const shade = 0.95 + 0.1 * unit(Math.round(x * 0.2) * 7919 + Math.round(z * 0.2), 31);
     const c = base.clone().multiplyScalar(shade);
-    return { idx: ground.vert(x, y + (cls === LAND.water ? -0.45 : -0.03), z, c), cls };
+    const idx = ground.vert(x, y + (cls === LAND.water ? -0.45 : -0.03), z, c);
+    landXZ.set(idx, [x, z]);
+    rowOf.set(idx, i);
+    return { idx, cls };
   };
   for (const s of [-1, 1] as const) {
     let prev: number[] | null = null;
@@ -380,6 +418,13 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
       if (prev && !skipRow) {
         for (let k = 0; k + 1 < cur.length; k++) {
           if (prev[k]! < 0 || prev[k + 1]! < 0 || cur[k + 1]! < 0 || cur[k]! < 0) continue;
+          // A long quad (the outside of a tight bend fans out) that lies over a road drawn by another chunk is left out.
+          const q = [prev[k]!, prev[k + 1]!, cur[k + 1]!, cur[k]!].map((v) => landXZ.get(v)!);
+          if (q.length === 4 && q.every(Boolean)) {
+            const cx = (q[0]![0] + q[1]![0] + q[2]![0] + q[3]![0]) / 4, cz = (q[0]![1] + q[1]![1] + q[2]![1] + q[3]![1]) / 4;
+            const row = rowOf.get(prev[k]!) ?? i0;
+            if (onForeignRoad(cx, cz, row) || onForeignRoad((q[0]![0] + q[2]![0]) / 2, (q[0]![1] + q[2]![1]) / 2, row)) continue;
+          }
           ground.quad(prev[k]!, prev[k + 1]!, cur[k + 1]!, cur[k]!, 0, 1, 0);
         }
       }
@@ -433,16 +478,6 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   }
 
   // ---- side streets, paths and railways ----
-  const routeHalfAt = (i: number) => (i >= i0 && i <= i1 ? half(i) : 5);
-  /** Whether the route at sample i is drawn as a road right now: in this chunk, or in another live one. */
-  const routeDrawn = (i: number): boolean => {
-    if (i >= i0 && i <= i1) return true;
-    if (!inp.isLive) return true;
-    const o = Math.floor((i * cl.step) / chunkLen);
-    if (!inp.isLive(o)) return false;
-    deps.add(o);
-    return true;
-  };
   const clip = (x: number, z: number): { y: number; blocked: boolean; d: number } => {
     const r = nearestRoute(cl, x, z);
     return { y: groundAt(cl, x, z, near0, near1), blocked: r.d < routeHalfAt(r.i) + SIDEWALK_WIDTH + 0.6 && routeDrawn(r.i), d: r.d };
@@ -688,7 +723,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   for (const t of mappedTrees) {
     const x = t.set.x[t.i]!, z = t.set.z[t.i]!, id = t.set.id[t.i]!;
     const tr = distToRoad(cl, near0, near1, x, z);
-    if (tr.d > PROP_REACH_M + 30 || tr.d < half(tr.i) + 0.3 || inBuilding(x, z) || !ownSide(x, z)) continue;
+    if (tr.d > PROP_REACH_M + 30 || tr.d < half(tr.i) + 0.3 || inBuilding(x, z) || !ownSide(x, z) || inRoad(x, z)) continue;
     trees.add(x, groundAt(cl, x, z, near0, near1), z, unit(id, 40) * 6.28, 0.8 + 0.55 * unit(id, 44), treeTint(id));
     counts.trees++;
   }
@@ -701,7 +736,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
         const lateral = s * (outer(i, s) + 1.2 + rand() * 3.2);
         const p = at(i, lateral, 0);
         const cls = world.landAt(p[0], p[2]);
-        if (cls === LAND.water || inBuilding(p[0], p[2])) continue;
+        if (cls === LAND.water || inBuilding(p[0], p[2]) || inRoad(p[0], p[2])) continue;
         trees.add(p[0], groundAt(cl, p[0], p[2], near0, near1), p[2], rand() * 6.28, 0.75 + rand() * 0.5, treeTint(d * 3 + s));
         counts.trees++;
       }
@@ -717,7 +752,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
       for (const off of woodOffsets) {
         const jx = unit(i * 131 + off, 51 + s), jz = unit(i * 17 + off * 7, 61 + s);
         const p = at(i, s * (outer(i, s) + off + jx * 4), 0);
-        if (world.landAt(p[0] + (jz - 0.5) * 4, p[2]) !== LAND.wood || !ownSide(p[0], p[2])) continue;
+        if (world.landAt(p[0] + (jz - 0.5) * 4, p[2]) !== LAND.wood || !ownSide(p[0], p[2]) || inRoad(p[0], p[2])) continue;
         if (unit(i * 7 + off * 13 + s, 71) > 0.55) continue;
         if (wood >= MAX_WOOD_TREES) break woodLoop;
         trees.add(p[0], groundAt(cl, p[0], p[2], near0, near1), p[2], jz * 6.28, 0.9 + 0.7 * jx, treeTint(i * 1000 + off));
@@ -729,14 +764,14 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   for (const l of world.lampsIn(box)) {
     const x = l.set.x[l.i]!, z = l.set.z[l.i]!;
     const r = distToRoad(cl, near0, near1, x, z);
-    if (counts.lamps >= MAX_LAMPS || r.d > PROP_REACH_M || inBuilding(x, z) || !ownSide(x, z)) continue;
+    if (counts.lamps >= MAX_LAMPS || r.d > PROP_REACH_M || inBuilding(x, z) || !ownSide(x, z) || inRoad(x, z, -0.5)) continue;
     lamps.add(x, groundAt(cl, x, z, near0, near1), z, Math.atan2(cl.x[r.i]! - x, cl.z[r.i]! - z));
     counts.lamps++;
   }
   for (const l of world.signalsIn(box)) {
     const x = l.set.x[l.i]!, z = l.set.z[l.i]!;
     const r = distToRoad(cl, near0, near1, x, z);
-    if (r.d > PROP_REACH_M || inBuilding(x, z) || !ownSide(x, z)) continue;
+    if (r.d > PROP_REACH_M || inBuilding(x, z) || !ownSide(x, z) || inRoad(x, z, -0.5)) continue;
     signals.add(x, groundAt(cl, x, z, near0, near1), z, Math.atan2(cl.x[r.i]! - x, cl.z[r.i]! - z));
     counts.signals++;
   }

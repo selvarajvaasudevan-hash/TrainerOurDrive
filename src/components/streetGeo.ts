@@ -1,3 +1,4 @@
+import { spreadSteps } from '@/route/elevationClean';
 import { type Route, pointAt } from '@/route/route';
 
 /**
@@ -95,6 +96,8 @@ export const BLEND_FULL_M = 26;
 export const BLEND_ZERO_M = 38;
 /** Legs further apart in height than this are a real bridge, tunnel or switchback and stay apart, m. */
 export const BLEND_MAX_DY_M = 4;
+/** The pull between legs fades in and out over this much route either side of where they lie together, m. */
+export const BLEND_FEATHER_M = 90;
 
 /**
  * The route's elevation as the scenery wants it: points under 3 m apart dropped, a median over
@@ -124,6 +127,8 @@ export function sceneryElevations(route: Route, step: number, n: number): Float3
     const t = span > 0 ? Math.min(1, Math.max(0, (d - a.d) / span)) : 0;
     y[i] = a.e + (b.e - a.e) * t;
   }
+  // A step of a couple of metres between two flat stretches is a GPS artefact: spread it into a gentle ramp.
+  spreadSteps(y, step);
   const m = median(y, 3);
   limitSteps(m, SCENERY_MAX_GRADE * step);
   return movingAverage(m, 8);
@@ -148,8 +153,9 @@ export function blendLegs(x: Float32Array, z: Float32Array, y: Float32Array, ste
     else cells.set(k, [i]);
   }
   const sepSamples = LEG_SEPARATION_M / step;
-  const out = Float32Array.from(y);
-  let any = false;
+  // Where legs lie side by side: how strongly (0..1 by their distance in plan), and how far each sample
+  // would move (to the midpoint with the other leg).
+  const weight = new Float32Array(n), move = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const cx = Math.floor(x[i]! / cell), cz = Math.floor(z[i]! / cell);
     let sw = 0, sy = 0, wmax = 0;
@@ -170,13 +176,31 @@ export function blendLegs(x: Float32Array, z: Float32Array, y: Float32Array, ste
       }
     }
     if (sw > 0) {
-      out[i] = y[i]! + (wmax * (sy / sw - y[i]!)) / 2;
+      weight[i] = wmax;
+      move[i] = (wmax * (sy / sw - y[i]!)) / 2;
+    }
+  }
+  // Feather: the pull fades in over BLEND_FEATHER_M of route as the legs approach each other, and out after.
+  const out = Float32Array.from(y);
+  const reach = Math.round(BLEND_FEATHER_M / step);
+  let any = false;
+  for (let i = 0; i < n; i++) {
+    let best = 0;
+    for (let j = Math.max(0, i - reach); j <= Math.min(n - 1, i + reach); j++) {
+      if (weight[j] === 0) continue;
+      const taper = 1 - Math.abs(i - j) / (reach + 1);
+      // Scale the move of j by how strong the pull is at j, and by the taper: the largest wins.
+      const m = move[j]! * taper;
+      if (Math.abs(m) > Math.abs(best)) best = m;
+    }
+    if (best !== 0) {
+      out[i] = y[i]! + best;
       any = true;
     }
   }
   if (!any) return out;
-  // Where the pull fades in and out, take the corners off again.
-  const soft = movingAverage(out, 3);
+  // Take the corners off, and keep the slope gentle.
+  const soft = movingAverage(out, 4);
   limitSteps(soft, SCENERY_MAX_GRADE * step);
   return soft;
 }
@@ -281,9 +305,13 @@ export function groundAt(cl: Centerline, x: number, z: number, w0: number, w1: n
         if (d2 > reach2) continue;
         const yk = cl.y[k]!;
         if ((k < lo || k > hi) && Math.abs(yk - yRef) > BLEND_MAX_DY_M) continue;
-        const w = 1 / ((d2 + 16) * (d2 + 16));
+        const q = d2 + 1;
+        const w = 1 / (q * q * q);
+        // Each sample speaks for the road around it: its height, and the slope along the road at it.
+        const k0 = Math.max(0, k - 1), k1 = Math.min(cl.n - 1, k + 1);
+        const slope = (cl.y[k1]! - cl.y[k0]!) / ((k1 - k0) * cl.step);
         sw += w;
-        sy += w * yk;
+        sy += w * (yk - slope * (dx * cl.tx[k]! + dz * cl.tz[k]!));
       }
     }
   }
@@ -353,6 +381,12 @@ export function earlierLeg(cl: Centerline, i: number, reachM = 11): number {
 
 /** An offset edge may not shrink below this share of the centreline's own step (else the strip pinches to nothing). */
 const BEND_MIN_FORWARD = 0.3;
+/**
+ * However tight the bend (a U-turn round a median), the road keeps at least this much each side of the
+ * centreline, so the rider always has road under the wheels. Where that is more than the bend's radius the
+ * inner edges overlap, flat and the same colour, which shows nothing.
+ */
+export const BEND_MIN_OFFSET_M = 3.4;
 
 /**
  * How far out each side of the road an offset may go at samples i0..i1 (index 0 is sample i0): the
@@ -381,8 +415,8 @@ export function bendLimits(cl: Centerline, i0: number, i1: number): { right: Flo
   for (let i = i0; i <= i1; i++) {
     for (let e = i - 2; e <= i + 1; e++) {
       const r = edgeRight.get(e), l = edgeLeft.get(e);
-      if (r !== undefined) right[i - i0] = Math.min(right[i - i0]!, r);
-      if (l !== undefined) left[i - i0] = Math.min(left[i - i0]!, l);
+      if (r !== undefined) right[i - i0] = Math.min(right[i - i0]!, Math.max(BEND_MIN_OFFSET_M, r));
+      if (l !== undefined) left[i - i0] = Math.min(left[i - i0]!, Math.max(BEND_MIN_OFFSET_M, l));
     }
   }
   return { right, left };

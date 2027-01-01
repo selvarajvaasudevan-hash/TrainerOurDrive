@@ -1,4 +1,4 @@
-import { type Route, elevationAt, gradeAt } from '@/route/route';
+import { type Route, elevationAt, gradeAt, trainerGradeAt } from '@/route/route';
 import { type PhysicsParams, stepSpeed } from './physics';
 
 export type RideStatus = 'ready' | 'riding' | 'paused' | 'finished';
@@ -187,6 +187,7 @@ export class RideEngine {
 
   private trainerGradeAt(distance: number, speed: number): number {
     const ahead = Math.min(this.route.totalDistance, distance + speed * LOOKAHEAD_S);
-    return round1(gradeAt(this.route, ahead) * this.difficulty);
+    // The trainer is given the grade of the elevation with recording artefacts (a one-off step or spike) taken out.
+    return round1(trainerGradeAt(this.route, ahead) * this.difficulty);
   }
 }

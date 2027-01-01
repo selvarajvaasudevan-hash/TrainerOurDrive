@@ -1,5 +1,6 @@
 // Adapted from GlobeRide src/lib/gpxParser.ts and src/lib/gradientCalculator.ts
 // (MIT, Copyright (c) 2026 Mason Wyatt). See NOTICE.md.
+import { removeSpikes, spreadSteps } from './elevationClean';
 import { clamp, haversine } from './geo';
 
 export interface RoutePoint {
@@ -205,6 +206,46 @@ export function gradeAt(route: Route, distance: number, windowM = GRADE_WINDOW_M
   if (d1 - d0 < 1) return 0;
   const slope = (elevationAt(route, d1) - elevationAt(route, d0)) / (d1 - d0);
   return clamp(slope * 100, -MAX_ROUTE_GRADE_PCT, MAX_ROUTE_GRADE_PCT);
+}
+
+const CLEAN_STEP_M = 3;
+const cleanCache = new WeakMap<Route, { ele: Float32Array; changed: Uint32Array }>();
+
+/** The elevation sampled every CLEAN_STEP_M with GPS spikes and steps taken out, and a running count of the samples that were changed. */
+function cleanedProfile(route: Route): { ele: Float32Array; changed: Uint32Array } {
+  const hit = cleanCache.get(route);
+  if (hit) return hit;
+  const n = Math.max(2, Math.floor(route.totalDistance / CLEAN_STEP_M) + 1);
+  const raw = new Float32Array(n);
+  for (let i = 0; i < n; i++) raw[i] = elevationAt(route, i * CLEAN_STEP_M);
+  const ele = Float32Array.from(raw);
+  removeSpikes(ele, CLEAN_STEP_M);
+  spreadSteps(ele, CLEAN_STEP_M);
+  const changed = new Uint32Array(n + 1);
+  for (let i = 0; i < n; i++) changed[i + 1] = changed[i]! + (Math.abs(ele[i]! - raw[i]!) > 1e-3 ? 1 : 0);
+  const out = { ele, changed };
+  cleanCache.set(route, out);
+  return out;
+}
+
+/**
+ * The grade the trainer is told to give: like `gradeAt`, but over the elevation with one-off spikes and
+ * steps taken out (a 2.4 m jump in 20 m in the recording would otherwise be a +6 % bump for 40 m).
+ * Where the recording has nothing of the kind, it is exactly `gradeAt`.
+ */
+export function trainerGradeAt(route: Route, distance: number, windowM = GRADE_WINDOW_M): number {
+  const { ele, changed } = cleanedProfile(route);
+  const d0 = clamp(distance - windowM / 2, 0, route.totalDistance);
+  const d1 = clamp(distance + windowM / 2, 0, route.totalDistance);
+  if (d1 - d0 < 1) return 0;
+  const a = Math.max(0, Math.floor(d0 / CLEAN_STEP_M) - 1), b = Math.min(ele.length - 1, Math.ceil(d1 / CLEAN_STEP_M) + 1);
+  if (changed[b + 1]! - changed[a]! === 0) return gradeAt(route, distance, windowM);
+  const at = (d: number): number => {
+    const f = Math.min(ele.length - 1, Math.max(0, d / CLEAN_STEP_M));
+    const i = Math.min(ele.length - 2, Math.floor(f));
+    return ele[i]! + (ele[i + 1]! - ele[i]!) * (f - i);
+  };
+  return clamp(((at(d1) - at(d0)) / (d1 - d0)) * 100, -MAX_ROUTE_GRADE_PCT, MAX_ROUTE_GRADE_PCT);
 }
 
 /** Steepest smoothed climb on the route, %, sampled every 10 m. */

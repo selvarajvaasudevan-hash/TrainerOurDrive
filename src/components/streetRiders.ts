@@ -3,6 +3,7 @@ import * as THREE from 'three';
 /** Low-poly cyclists and the sky for the street view. Plain three.js objects, no DOM. */
 
 const WHEEL_R = 0.34;
+const TIRE_TUBE_R = 0.032;
 const GEAR = 2.6;
 const THIGH = 0.42;
 const SHIN = 0.44;
@@ -46,6 +47,8 @@ export function createCyclist(shirtHex: string, scale = 1.3): Cyclist {
   const group = new THREE.Group();
   const body = new THREE.Group();
   body.scale.setScalar(scale);
+  // The tyres are rings of tube radius TIRE_TUBE_R around the rim: stand them on the ground, not half a tube into it.
+  body.position.y = TIRE_TUBE_R * scale;
   group.add(body);
   const materials: THREE.Material[] = [];
   const m = (hex: string) => {
@@ -57,7 +60,7 @@ export function createCyclist(shirtHex: string, scale = 1.3): Cyclist {
   const geos: THREE.BufferGeometry[] = [];
 
   // Wheels: a torus ring, a hub and three spokes that spin with it.
-  const wheelRing = new THREE.TorusGeometry(WHEEL_R, 0.032, 6, 20);
+  const wheelRing = new THREE.TorusGeometry(WHEEL_R, TIRE_TUBE_R, 6, 20);
   const spoke = new THREE.BoxGeometry(0.012, WHEEL_R * 2 - 0.04, 0.012);
   const hub = new THREE.SphereGeometry(0.045, 6, 4);
   geos.push(wheelRing, spoke, hub);

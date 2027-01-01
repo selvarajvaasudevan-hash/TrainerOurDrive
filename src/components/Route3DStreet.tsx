@@ -483,6 +483,8 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       }
       yawAt = d;
       self.group.rotation.y = yaw;
+      // `?osmdebug=1`: let a test driver look at the scene (a measuring aid; nothing uses it otherwise).
+      if (debugOn) (window as unknown as { __street?: unknown }).__street = { cl, scene, camera, rider: self.group, mats, chunks, d, riderLane: lane.rider };
       if (debugOn && now - debugAt > 1000) {
         debugAt = now;
         printNearby(d, rp.x, rp.y, rp.z);

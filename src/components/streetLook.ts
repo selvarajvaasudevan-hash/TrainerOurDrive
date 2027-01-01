@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   type Haze, type Quality, type TimeOfDay, QUALITY, TOD, farPlaneFor, fogDensity, hazeColor, snapToTexel, sunDirection,
 } from './streetAtmosphere';
+import { applySurfaces, createSurfaceTexture } from './streetSurfaceLook';
 import { mulberry32 } from './streetWorld';
 
 /** The street view's light, sky, haze and shadows. The numbers are in streetAtmosphere.ts. */
@@ -363,8 +364,8 @@ export interface StreetLook {
   readonly quality: Quality;
   setQuality(q: Quality): void;
   setTimeOfDay(t: TimeOfDay): void;
-  /** Gives a ground material fine, uneven grain. */
-  grain(m: THREE.MeshLambertMaterial): void;
+  /** Gives the ground's material its grass, asphalt, paint and paving. */
+  surfaces(m: THREE.MeshLambertMaterial): void;
   /** Lets the glass in a wall's picture mirror a little of the sky, and keeps the picture sharp along the street. */
   glass(m: THREE.MeshLambertMaterial, panes: typeof WINDOW_GLASS | typeof SHOP_GLASS): void;
   /** Trees: near and far ones, and their leafy material. */
@@ -421,6 +422,9 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
   scene.add(dome);
 
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  /** The ground is seen at the flattest angle of all: as sharp as the card can where there is power to spare. */
+  const groundAnisotropy = (q: Quality) => Math.min(QUALITY[q].anisotropy, renderer.capabilities.getMaxAnisotropy());
+  const surface = createSurfaceTexture(groundAnisotropy(opts.quality));
   const masks: THREE.Texture[] = [];
   const blobs = new Blobs();
   const trees = { near: createTreeGeometry(true), far: createTreeGeometry(false), material: new THREE.MeshLambertMaterial({ vertexColors: true }) };
@@ -487,6 +491,10 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
     setQuality(q) {
       quality = q;
       const tier = QUALITY[q];
+      if (surface.anisotropy !== groundAnisotropy(q)) {
+        surface.anisotropy = groundAnisotropy(q);
+        surface.needsUpdate = true;
+      }
       sun.castShadow = tier.shadowMap > 0;
       if (tier.shadowMap > 0) {
         const half = tier.shadowWidth / 2;
@@ -523,30 +531,8 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       ambient = null;
       applyLight();
     },
-    grain(m) {
-      m.onBeforeCompile = (shader) => {
-        shader.uniforms.uNoise = { value: noise };
-        shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(position, 1.0)).xz;');
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nuniform sampler2D uNoise;')
-          .replace(
-            '#include <color_fragment>',
-            `#include <color_fragment>
-            float gBroad = texture2D(uNoise, vGround * 0.011).r - 0.5;
-            float gMid = texture2D(uNoise, vGround * 0.07).r - 0.5;
-            float gFine = texture2D(uNoise, vGround * 0.37).r - 0.5;
-            // Roads and sidewalks are grey: less of it on them than on open ground.
-            float gWarm = (max(vColor.r, vColor.g) - vColor.b) / max(vColor.g, 0.01);
-            float gLand = smoothstep(0.18, 0.5, gWarm);
-            // Asphalt is painted a little blue: in sunlight it is a plain, lighter grey. (Water is far bluer, and keeps its colour.)
-            float gRoad = smoothstep(0.0, -0.2, gWarm) * smoothstep(-0.9, -0.6, gWarm);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))) * vec3(1.22, 1.28, 1.38), gRoad * 0.85);
-            diffuseColor.rgb *= 1.0 + (gBroad * 0.55 + gMid * 0.55 + gFine * 0.6) * mix(0.22, 1.0, gLand);`,
-          );
-      };
-      m.customProgramCacheKey = () => 'street-grain';
+    surfaces(m) {
+      applySurfaces(m, surface);
     },
     glass(m, panes) {
       const mask = createMaskTexture(panes, anisotropy);
@@ -610,6 +596,7 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       ambient?.dispose();
       pmrem?.dispose();
       noise.dispose();
+      surface.dispose();
       masks.forEach((t) => t.dispose());
       domeGeometry.dispose();
       skyMaterial.dispose();

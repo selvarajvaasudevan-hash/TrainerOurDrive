@@ -139,15 +139,17 @@ export interface QualityTier {
   /** Width of the shadowed square around the rider, m. */
   shadowWidth: number;
   maxPixelRatio: number;
+  /** How many samples keep the ground sharp at a flat angle, at most. */
+  anisotropy: number;
   /** Ambient light from the picture of the sky (else a stronger plain sky light). */
   skyAmbient: boolean;
 }
 
 export const QUALITY: Record<Quality, QualityTier> = {
-  high: { shadowMap: 2048, shadowWidth: 140, maxPixelRatio: 2, skyAmbient: true },
-  medium: { shadowMap: 1024, shadowWidth: 120, maxPixelRatio: 1.5, skyAmbient: true },
-  low: { shadowMap: 1024, shadowWidth: 120, maxPixelRatio: 1, skyAmbient: false },
-  off: { shadowMap: 0, shadowWidth: 0, maxPixelRatio: 1, skyAmbient: false },
+  high: { shadowMap: 2048, shadowWidth: 140, maxPixelRatio: 2, skyAmbient: true, anisotropy: 16 },
+  medium: { shadowMap: 1024, shadowWidth: 120, maxPixelRatio: 1.5, skyAmbient: true, anisotropy: 16 },
+  low: { shadowMap: 1024, shadowWidth: 120, maxPixelRatio: 1, skyAmbient: false, anisotropy: 8 },
+  off: { shadowMap: 0, shadowWidth: 0, maxPixelRatio: 1, skyAmbient: false, anisotropy: 8 },
 };
 
 /** `?q=high|medium|low|off` fixes the tier; null when absent or not one of those. */

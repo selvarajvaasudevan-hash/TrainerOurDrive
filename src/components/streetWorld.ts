@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type Centerline, bendLimits, roadOffset } from './streetGeo';
 import type { DriveSide } from '@/osm/region';
 import { sideSign } from '@/osm/region';
+import { KERB_FACE, SURFACE, alongOrigin, surfaceV } from './streetSurface';
 import type { Building } from './streetTiles';
 
 /**
@@ -205,11 +206,14 @@ export function buildChunk(cl: Centerline, d0: number, d1: number, buildings: Bu
     const lateral = lateral0 > 0 ? Math.min(lateral0, caps.right[k]!) : Math.max(lateral0, -caps.left[k]!);
     return [cl.x[i]! - cl.tz[i]! * lateral, cl.y[i]! + yOff, cl.z[i]! + cl.tx[i]! * lateral];
   };
-  const strip = (l0: number, l1: number, yOff: number, color: (i: number) => THREE.Color): void => {
+  const along0 = alongOrigin(d0);
+  /** `v0` and `v1` say what the strip is made of (see streetSurface.ts) at its two edges. */
+  const strip = (l0: number, l1: number, yOff: number, color: (i: number) => THREE.Color, v0: number, v1 = v0): void => {
     for (let i = i0; i < i1; i++) {
       const c = color(i);
       const a = at(i, l0, yOff), b = at(i, l1, yOff), e = at(i + 1, l1, yOff), f = at(i + 1, l0, yOff);
-      ground.quad(ground.vert(...a, c), ground.vert(...b, c), ground.vert(...e, c), ground.vert(...f, c), 0, 1, 0);
+      const u0 = i * cl.step - along0, u1 = u0 + cl.step;
+      ground.quad(ground.vert(...a, c, u0, v0), ground.vert(...b, c, u0, v1), ground.vert(...e, c, u1, v1), ground.vert(...f, c, u1, v0), 0, 1, 0);
     }
   };
   const flat = (hex: string) => {
@@ -228,7 +232,7 @@ export function buildChunk(cl: Centerline, d0: number, d1: number, buildings: Bu
     }
   }
   // Base slab under road + sidewalks so nothing can show through hairline seams.
-  strip(-SIDEWALK_OUTER, SIDEWALK_OUTER, -0.02, flat(PALETTE.asphalt));
+  strip(-SIDEWALK_OUTER, SIDEWALK_OUTER, -0.02, flat(PALETTE.asphalt), surfaceV(SURFACE.plain));
   // Vertical kerb risers (both faces) closing the step between road and kerb.
   for (const side of [-1, 1] as const) {
     const l = side * ROAD_HALF_WIDTH;
@@ -236,22 +240,25 @@ export function buildChunk(cl: Centerline, d0: number, d1: number, buildings: Bu
       const c = col(PALETTE.kerb);
       const a = at(i, l, 0), b = at(i, l, KERB_HEIGHT), e = at(i + 1, l, KERB_HEIGHT), f = at(i + 1, l, 0);
       const nx = -cl.tz[i]! * -side, nz = cl.tx[i]! * -side;
-      ground.quad(ground.vert(...a, c), ground.vert(...b, c), ground.vert(...e, c), ground.vert(...f, c), nx, 0, nz);
+      const u0 = i * cl.step - along0, u1 = u0 + cl.step, v = surfaceV(SURFACE.kerb, KERB_FACE);
+      ground.quad(ground.vert(...a, c, u0, v), ground.vert(...b, c, u0, v), ground.vert(...e, c, u1, v), ground.vert(...f, c, u1, v), nx, 0, nz);
     }
   }
-  strip(-SIDEWALK_OUTER, -ROAD_HALF_WIDTH - 0.3, KERB_HEIGHT, flat(PALETTE.sidewalk));
-  strip(ROAD_HALF_WIDTH + 0.3, SIDEWALK_OUTER, KERB_HEIGHT, flat(PALETTE.sidewalk));
-  strip(-ROAD_HALF_WIDTH - 0.3, -ROAD_HALF_WIDTH, KERB_HEIGHT, flat(PALETTE.kerb));
-  strip(ROAD_HALF_WIDTH, ROAD_HALF_WIDTH + 0.3, KERB_HEIGHT, flat(PALETTE.kerb));
-  strip(-ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0, flat(PALETTE.asphalt));
+  const paved = [surfaceV(SURFACE.sidewalk, 0), surfaceV(SURFACE.sidewalk, SIDEWALK_WIDTH - 0.3)] as const;
+  const kerb = [surfaceV(SURFACE.kerb, 0), surfaceV(SURFACE.kerb, 0.3)] as const;
+  strip(-SIDEWALK_OUTER, -ROAD_HALF_WIDTH - 0.3, KERB_HEIGHT, flat(PALETTE.sidewalk), paved[1], paved[0]);
+  strip(ROAD_HALF_WIDTH + 0.3, SIDEWALK_OUTER, KERB_HEIGHT, flat(PALETTE.sidewalk), ...paved);
+  strip(-ROAD_HALF_WIDTH - 0.3, -ROAD_HALF_WIDTH, KERB_HEIGHT, flat(PALETTE.kerb), kerb[1], kerb[0]);
+  strip(ROAD_HALF_WIDTH, ROAD_HALF_WIDTH + 0.3, KERB_HEIGHT, flat(PALETTE.kerb), ...kerb);
+  strip(-ROAD_HALF_WIDTH, ROAD_HALF_WIDTH, 0, flat(PALETTE.asphalt), surfaceV(SURFACE.road, 0), surfaceV(SURFACE.road, 2));
   // Edge lines.
-  strip(-ROAD_HALF_WIDTH + 0.25, -ROAD_HALF_WIDTH + 0.4, 0.015, flat(PALETTE.roadLine));
-  strip(ROAD_HALF_WIDTH - 0.4, ROAD_HALF_WIDTH - 0.25, 0.015, flat(PALETTE.roadLine));
+  strip(-ROAD_HALF_WIDTH + 0.25, -ROAD_HALF_WIDTH + 0.4, 0.015, flat(PALETTE.roadLine), surfaceV(SURFACE.paint));
+  strip(ROAD_HALF_WIDTH - 0.4, ROAD_HALF_WIDTH - 0.25, 0.015, flat(PALETTE.roadLine), surfaceV(SURFACE.paint));
   // Centre dashes: 4 m on, 5 m off, laid to the same grid for every chunk so they line up.
   const dash = col(PALETTE.roadLine);
   for (let d = Math.ceil(d0 / 9) * 9; d < Math.min(d1, cl.totalDistance - 4); d += 9) {
     const a = roadOffset(cl, d, -0.09), b = roadOffset(cl, d, 0.09), c = roadOffset(cl, d + 4, 0.09), e = roadOffset(cl, d + 4, -0.09);
-    const v = (p: { x: number; y: number; z: number }) => ground.vert(p.x, p.y + 0.02, p.z, dash);
+    const v = (p: { x: number; y: number; z: number }) => ground.vert(p.x, p.y + 0.02, p.z, dash, 0, surfaceV(SURFACE.paint));
     ground.quad(v(a), v(b), v(c), v(e), 0, 1, 0);
   }
 

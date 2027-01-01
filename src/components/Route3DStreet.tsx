@@ -283,7 +283,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       wires: new THREE.LineBasicMaterial({ color: '#2b2b2b' }),
     };
     if (fx) {
-      fx.grain(mats.ground);
+      fx.surfaces(mats.ground);
       fx.glass(mats.walls, WINDOW_GLASS);
       fx.glass(mats.shop, SHOP_GLASS);
     }
@@ -317,7 +317,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         if (fx) {
           if (m === mats.ground) {
             greenGrass(g);
-            varyColors(g, 46, 0.07, 1);
+            varyColors(g, 46, 0.03, 1);
             const i0 = Math.floor(d0 / cl.step), i1 = Math.min(cl.n - 1, Math.ceil(d1 / cl.step));
             extra.land = meanColor(g, (x, z) => {
               for (let i = i0; i <= i1; i += 8) if (Math.hypot(cl.x[i]! - x, cl.z[i]! - z) < 70) return false;

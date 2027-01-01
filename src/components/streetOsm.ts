@@ -16,6 +16,7 @@ import type { BuildingRef, LineRef, OsmWorld } from '@/osm/world';
 import { BLEND_MAX_DY_M, type Centerline, bendLimits, earlierLeg, forSamplesIn, groundAt, nearestRoute, roadAt } from './streetGeo';
 import { type InstanceBatch, InstanceList, emptyBatch } from './streetOsmKit';
 import { SIGNS_PER_ATLAS, signUv } from './streetOsmTextures';
+import { KERB_FACE, SURFACE, alongOrigin, surfaceV } from './streetSurface';
 import { Builder, KERB_HEIGHT, PALETTE, SIDEWALK_WIDTH, col, distToRoad, mulberry32, pointInRing } from './streetWorld';
 
 /**
@@ -352,12 +353,16 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   /** Lateral distance where the sidewalk (or the verge) of a side ends. s is -1 left, +1 right. */
   const outer = (i: number, s: -1 | 1) => half(i) + (sw(i) & (s < 0 ? 1 : 2) ? 0.3 + SIDEWALK_WIDTH : 0.4);
 
-  const ribbon = (latA: (i: number) => number, latB: (i: number) => number, yOff: number, color: THREE.Color | ((i: number) => THREE.Color), skip?: (i: number) => boolean): void => {
+  const along0 = alongOrigin(d0);
+  /** `v0` and `v1` say what the ribbon is made of (see streetSurface.ts) at its two edges. */
+  const ribbon = (latA: (i: number) => number, latB: (i: number) => number, yOff: number, color: THREE.Color | ((i: number) => THREE.Color), v0: number | ((i: number) => number), v1: number | ((i: number) => number), skip?: (i: number) => boolean): void => {
     for (let i = i0; i < i1; i++) {
       if (skip?.(i) || (isDup(i) && isDup(i + 1))) continue;
       const c = typeof color === 'function' ? color(i) : color;
       const a = at(i, latA(i), yOff), b = at(i, latB(i), yOff), e = at(i + 1, latB(i + 1), yOff), f = at(i + 1, latA(i + 1), yOff);
-      ground.quad(ground.vert(...a, c), ground.vert(...b, c), ground.vert(...e, c), ground.vert(...f, c), 0, 1, 0);
+      const va = typeof v0 === 'function' ? v0(i) : v0, vb = typeof v1 === 'function' ? v1(i) : v1;
+      const u0 = i * cl.step - along0, u1 = u0 + cl.step;
+      ground.quad(ground.vert(...a, c, u0, va), ground.vert(...b, c, u0, vb), ground.vert(...e, c, u1, vb), ground.vert(...f, c, u1, va), 0, 1, 0);
     }
   };
 
@@ -438,8 +443,11 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   const kerbC = col(PALETTE.kerb);
   const lineC = col(PALETTE.roadLine);
   const yellowC = col('#e8c547');
-  ribbon((i) => -outer(i, -1), (i) => outer(i, 1), -0.02, asphalt);
-  ribbon((i) => -half(i), (i) => half(i), 0, (i) => col(roadColour(prof.cls[i - i0] ?? 5, 1)));
+  const lanesOf = (i: number) => Math.max(1, prof.lanes[i - i0] ?? 2);
+  const plain = surfaceV(SURFACE.plain);
+  ribbon((i) => -outer(i, -1), (i) => outer(i, 1), -0.02, asphalt, plain, plain);
+  const routeIs = (i: number, lane: number) => ((prof.cls[i - i0] ?? 5) <= 9 ? surfaceV(SURFACE.road, lane) : surfaceV(SURFACE.land));
+  ribbon((i) => -half(i), (i) => half(i), 0, (i) => col(roadColour(prof.cls[i - i0] ?? 5, 1)), (i) => routeIs(i, 0), (i) => routeIs(i, lanesOf(i)));
   for (const s of [-1, 1] as const) {
     const bit = s < 0 ? 1 : 2;
     const has = (i: number) => (sw(i) & bit) !== 0;
@@ -447,18 +455,18 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     for (let i = i0; i < i1; i++) {
       if (!has(i) || !has(i + 1) || (isDup(i) && isDup(i + 1))) continue;
       const a = at(i, s * half(i), 0), b = at(i, s * half(i), KERB_HEIGHT), e = at(i + 1, s * half(i + 1), KERB_HEIGHT), f = at(i + 1, s * half(i + 1), 0);
-      ground.quad(ground.vert(...a, kerbC), ground.vert(...b, kerbC), ground.vert(...e, kerbC), ground.vert(...f, kerbC), -cl.tz[i]! * s * -1, 0, cl.tx[i]! * s * -1);
+      const u0 = i * cl.step - along0, u1 = u0 + cl.step, v = surfaceV(SURFACE.kerb, KERB_FACE);
+      ground.quad(ground.vert(...a, kerbC, u0, v), ground.vert(...b, kerbC, u0, v), ground.vert(...e, kerbC, u1, v), ground.vert(...f, kerbC, u1, v), -cl.tz[i]! * s * -1, 0, cl.tx[i]! * s * -1);
     }
-    ribbon((i) => s * (half(i) + 0.3), (i) => s * outer(i, s), KERB_HEIGHT, sidewalkC, (i) => !has(i) || !has(i + 1));
-    ribbon((i) => s * half(i), (i) => s * (half(i) + 0.3), KERB_HEIGHT, kerbC, (i) => !has(i) || !has(i + 1));
+    ribbon((i) => s * (half(i) + 0.3), (i) => s * outer(i, s), KERB_HEIGHT, sidewalkC, surfaceV(SURFACE.sidewalk, 0), surfaceV(SURFACE.sidewalk, SIDEWALK_WIDTH), (i) => !has(i) || !has(i + 1));
+    ribbon((i) => s * half(i), (i) => s * (half(i) + 0.3), KERB_HEIGHT, kerbC, surfaceV(SURFACE.kerb, 0), surfaceV(SURFACE.kerb, 0.3), (i) => !has(i) || !has(i + 1));
   }
   // Edge lines on the larger roads; lane and centre lines from the lanes.
   const marked = (i: number) => (prof.cls[i - i0] ?? 9) <= 5 || ((prof.cls[i - i0] ?? 9) <= 8 && (prof.lanes[i - i0] ?? 0) >= 2 && half(i) >= 3.2);
   const stripe = (lat: (i: number) => number, width: number, color: THREE.Color, dashed: boolean, active: (i: number) => boolean) => {
-    ribbon((i) => lat(i) - width / 2, (i) => lat(i) + width / 2, 0.015, color, (i) => !active(i) || !active(i + 1) || (dashed && i % 3 !== 0));
+    ribbon((i) => lat(i) - width / 2, (i) => lat(i) + width / 2, 0.015, color, surfaceV(SURFACE.paint), surfaceV(SURFACE.paint), (i) => !active(i) || !active(i + 1) || (dashed && i % 3 !== 0));
   };
   for (const s of [-1, 1] as const) stripe((i) => s * (half(i) - 0.35), 0.14, lineC, false, (i) => (prof.cls[i - i0] ?? 9) <= 5);
-  const lanesOf = (i: number) => Math.max(1, prof.lanes[i - i0] ?? 2);
   const twoWay = (i: number) => (prof.twoWay[i - i0] ?? 1) === 1;
   // Centre line: solid yellow in North America, dashed white elsewhere.
   stripe((i) => 0, look === 'northAmerica' ? 0.2 : 0.14, look === 'northAmerica' ? yellowC : lineC, look !== 'northAmerica', (i) => twoWay(i) && lanesOf(i) >= 2 && marked(i));
@@ -511,6 +519,10 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     const deck = isDeckWay(set, i) && cls <= 11;
     const yOff = 0.02 + cls * 0.001;
     const color = col(roadColour(cls, set.surface[i]!));
+    // Paved streets get lanes, as the route does; tracks and paths are plain ground.
+    const asphalted = cls <= 9 && set.surface[i]! !== 2;
+    const vA = asphalted ? surfaceV(SURFACE.road, 0) : 0, vB = asphalted ? surfaceV(SURFACE.road, set.lanes[i]! > 0 ? set.lanes[i]! : halfW >= 2.7 ? 2 : 1) : 0;
+    let run = 0;
     let prev: { a: V3; b: V3; ok: boolean; lifted: boolean } | null = null;
     const dbg = inp.debug ? { y0: Infinity, y1: -Infinity, g0: Infinity, g1: -Infinity, drawn: 0, dmin: Infinity, x: 0, z: 0, hMax: 0 } : null;
     // Roads are drawn every 16 m (the ground under them is only as detailed as that); footpaths, which are many, only near the road.
@@ -564,6 +576,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
       const dx = q[0] - o[0], dz = q[1] - o[1];
       const len = Math.hypot(dx, dz) || 1;
       const nx = -dz / len, nz = dx / len;
+      run += Math.hypot(px - o[0], pz - o[1]);
       const c = ground0[k]!;
       const inBox = px >= box.minX && px <= box.maxX && pz >= box.minZ && pz <= box.maxZ;
       const ok = !c.blocked && inBox && (cls < 12 || c.d < FOOTPATH_REACH_M) && ownSide(px, pz);
@@ -578,7 +591,8 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
           dbg.hMax = Math.max(dbg.hMax, lift[k]!);
           dbg.drawn++, (dbg.x = px), (dbg.z = pz);
         }
-        ground.quad(ground.vert(...prev.a, color), ground.vert(...prev.b, color), ground.vert(...b, color), ground.vert(...a, color), 0, 1, 0);
+        const was = run - Math.hypot(px - o[0], pz - o[1]);
+        ground.quad(ground.vert(...prev.a, color, was, vA), ground.vert(...prev.b, color, was, vB), ground.vert(...b, color, run, vB), ground.vert(...a, color, run, vA), 0, 1, 0);
         if (lifted || prev.lifted) {
           // A bridge deck seen from the side: a concrete edge hanging below.
           for (const [p0, p1] of [[prev.a, a], [prev.b, b]] as const) {
@@ -624,6 +638,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
 
   // ---- zebra crossings ----
   const crossingsC = col('#f1efe6');
+  const painted = surfaceV(SURFACE.paint);
   let crossingCount = 0;
   for (const ref of world.crossingsIn(box)) {
     if (crossingCount >= 14) break;
@@ -639,7 +654,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
       const cx = x + nx * s, cz = z + nz * s;
       const a: V3 = [cx - dx * 1.6 - nx * 0.25, baseY, cz - dz * 1.6 - nz * 0.25], b: V3 = [cx - dx * 1.6 + nx * 0.25, baseY, cz - dz * 1.6 + nz * 0.25];
       const c: V3 = [cx + dx * 1.6 + nx * 0.25, baseY, cz + dz * 1.6 + nz * 0.25], e: V3 = [cx + dx * 1.6 - nx * 0.25, baseY, cz + dz * 1.6 - nz * 0.25];
-      ground.quad(ground.vert(...a, crossingsC), ground.vert(...b, crossingsC), ground.vert(...c, crossingsC), ground.vert(...e, crossingsC), 0, 1, 0);
+      ground.quad(ground.vert(...a, crossingsC, 0, painted), ground.vert(...b, crossingsC, 0, painted), ground.vert(...c, crossingsC, 0, painted), ground.vert(...e, crossingsC, 0, painted), 0, 1, 0);
     }
     crossingCount++;
   }

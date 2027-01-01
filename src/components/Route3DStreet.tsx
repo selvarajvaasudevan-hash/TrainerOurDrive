@@ -15,6 +15,9 @@ import { type RouteWithWaypoints, landmarks } from '@/route/routeWaypoints';
 import { TILE_ZOOM, TileStore, lonLatToTile } from './streetTiles';
 import { CHUNK_M, buildChunk, createWindowTexture, hashString } from './streetWorld';
 import { SELF_COLOR, riderColor } from './riderColors';
+import { OLD_LOOK, QUALITY, QualityGovernor, hazeFor, lookEnabled, qualityOverride, startingQuality, todOverride } from './streetAtmosphere';
+import { createStreetLook, meanColor, shadeCrowns, shadeWallBases, varyColors } from './streetLook';
+import { useStreetSettings } from './streetSettings';
 
 export interface Route3DStreetProps {
   route: Route;
@@ -52,6 +55,12 @@ interface ChunkEntry {
   /** Buildings this chunk drew and holds the claim on, and the chunks whose presence changed what it drew. */
   claimed?: number[];
   deps?: number[];
+  /** Where the chunk is, to tell whether its shadows can be seen, and the meshes that cast them. */
+  at?: { x: number; z: number; r: number };
+  casters?: THREE.Object3D[];
+  trees?: THREE.InstancedMesh;
+  /** The colour of its land away from the road. */
+  land?: [number, number, number] | null;
   /** `?osmdebug=1` only: what the chunk drew near the road. */
   debug?: OsmDebugRecord[];
 }
@@ -89,6 +98,32 @@ function debugOutlines(records: OsmDebugRecord[], cl: Centerline): THREE.LineSeg
   const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
   lines.renderOrder = 10;
   return lines;
+}
+
+/** The lights, fog and sky from before the lighting work: `?look=0`. */
+function createOldLook(scene: THREE.Scene) {
+  const o = OLD_LOOK;
+  scene.fog = new THREE.Fog(HORIZON_COLOR, o.fogNear, o.fogFar);
+  const hemi = new THREE.HemisphereLight(o.hemi.sky, o.hemi.ground, o.hemi.intensity);
+  const sun = new THREE.DirectionalLight(o.sun.color, o.sun.intensity);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(o.shadow.mapSize, o.shadow.mapSize);
+  Object.assign(sun.shadow.camera, { left: -o.shadow.half, right: o.shadow.half, top: o.shadow.half, bottom: -o.shadow.half, near: o.shadow.near, far: o.shadow.far });
+  sun.shadow.bias = o.shadow.bias;
+  sun.shadow.normalBias = o.shadow.normalBias;
+  scene.add(hemi, sun, sun.target);
+  const sky = createSky();
+  scene.add(sky.group);
+  return {
+    sun,
+    follow(x: number, y: number, z: number, camera: THREE.Camera) {
+      sun.position.set(x + o.sun.offset[0], y + o.sun.offset[1], z + o.sun.offset[2]);
+      sun.target.position.set(x, y, z);
+      sun.target.updateMatrixWorld();
+      sky.group.position.copy(camera.position);
+    },
+    dispose: () => sky.dispose(),
+  };
 }
 
 function tilesFor(cl: Centerline, frame: ReturnType<typeof makeFrame>, d0: number, d1: number, pad = 135): { z: number; x: number; y: number }[] {
@@ -152,8 +187,20 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       live.current.onFail?.();
       return;
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(dpr);
+    // `?look=0`: the old look, untouched.
+    const newLook = lookEnabled(window.location.search);
+    const fixedQuality = qualityOverride(window.location.search);
+    const governor = new QualityGovernor(
+      fixedQuality ??
+        startingQuality({
+          coarsePointer: window.matchMedia?.('(pointer: coarse)').matches ?? false,
+          screenMin: Math.min(window.screen.width, window.screen.height),
+          memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+          cores: navigator.hardwareConcurrency,
+        }),
+    );
+    const pixelRatio = () => Math.min(window.devicePixelRatio || 1, newLook ? QUALITY[governor.tier].maxPixelRatio : OLD_LOOK.maxPixelRatio);
+    renderer.setPixelRatio(pixelRatio());
     renderer.setClearColor(HORIZON_COLOR);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -190,18 +237,20 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     void loader?.start();
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(HORIZON_COLOR, 140, 560);
-    const camera = new THREE.PerspectiveCamera(62, 1, 0.3, 1400);
-    const hemi = new THREE.HemisphereLight('#dcecff', '#8b9a6b', 1.35);
-    const sun = new THREE.DirectionalLight('#fff1d6', 2.2);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 1, far: 220 });
-    sun.shadow.bias = -0.0006;
-    sun.shadow.normalBias = 0.04;
-    scene.add(hemi, sun, sun.target);
-    const sky = createSky();
-    scene.add(sky.group);
+    const camera = new THREE.PerspectiveCamera(62, 1, 0.3, OLD_LOOK.cameraFar);
+    const fx = newLook
+      ? createStreetLook(renderer, scene, camera, {
+          haze: hazeFor(regionAt(centre.lat, centre.lon).look, centre.lat),
+          lat: centre.lat,
+          tod: todOverride(window.location.search) ?? useStreetSettings.getState().timeOfDay,
+          quality: governor.tier,
+        })
+      : null;
+    const old = newLook ? null : createOldLook(scene);
+    // The setting in Diagnostics takes effect at once, unless the address says otherwise.
+    const unsubscribe = useStreetSettings.subscribe((s, was) => {
+      if (s.timeOfDay !== was.timeOfDay && !todOverride(window.location.search)) fx?.setTimeOfDay(s.timeOfDay);
+    });
 
     const windowTexture = createWindowTexture();
     const mats = {
@@ -211,6 +260,19 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       props: new THREE.MeshLambertMaterial({ vertexColors: true }),
       shop: new THREE.MeshLambertMaterial({ vertexColors: true, map: shopTexture, side: THREE.DoubleSide }),
       wires: new THREE.LineBasicMaterial({ color: '#2b2b2b' }),
+    };
+    if (fx) {
+      fx.grain(mats.ground);
+      fx.glass(mats.walls);
+      fx.glass(mats.shop);
+    }
+    /** Where the middle of a chunk is and how far it reaches along the road. */
+    const placeOf = (k: number) => {
+      const i0 = Math.min(cl.n - 1, Math.round((k * CHUNK_M) / cl.step)), i1 = Math.min(cl.n - 1, Math.round(((k + 1) * CHUNK_M) / cl.step));
+      const x = (cl.x[i0]! + cl.x[i1]!) / 2, z = (cl.z[i0]! + cl.z[i1]!) / 2;
+      let r = 0;
+      for (let i = i0; i <= i1; i += 4) r = Math.max(r, Math.hypot(cl.x[i]! - x, cl.z[i]! - z));
+      return { x, z, r };
     };
 
     // ---- world chunks ----
@@ -227,11 +289,27 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       const [d0, d1] = chunkRange(k);
       const group = new THREE.Group();
       const disposables: { dispose(): void }[] = [];
+      const casters: THREE.Object3D[] = [];
+      const extra: Pick<ChunkEntry, 'at' | 'casters' | 'trees' | 'land'> = fx ? { at: placeOf(k), casters } : {};
       const add = (g: THREE.BufferGeometry | null, m: THREE.Material, cast: boolean, receive: boolean) => {
         if (!g) return;
+        if (fx) {
+          if (m === mats.ground) {
+            varyColors(g, 46, 0.07, 1);
+            const i0 = Math.floor(d0 / cl.step), i1 = Math.min(cl.n - 1, Math.ceil(d1 / cl.step));
+            extra.land = meanColor(g, (x, z) => {
+              for (let i = i0; i <= i1; i += 8) if (Math.hypot(cl.x[i]! - x, cl.z[i]! - z) < 70) return false;
+              return true;
+            });
+          }
+          else if (m === mats.roofs) varyColors(g, 17, 0.12, 2 + k);
+          else if (m === mats.walls || m === mats.shop) shadeWallBases(g);
+          else if (m === mats.props) shadeCrowns(g);
+        }
         const mesh = new THREE.Mesh(g, m);
         mesh.castShadow = cast;
         mesh.receiveShadow = receive;
+        if (cast) casters.push(mesh);
         group.add(mesh);
         disposables.push(g);
       };
@@ -266,6 +344,22 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         ] as const) {
           const mesh = instancedMesh(osmKit, geometry, batch, cast);
           if (mesh) {
+            if (fx) {
+              // Skip what is behind the camera, and give each thing a soft blob for when there are no shadows.
+              mesh.frustumCulled = true;
+              casters.push(mesh);
+              if (geometry === osmKit.tree) {
+                mesh.material = fx.trees.material;
+                mesh.geometry = fx.trees.far;
+                extra.trees = mesh;
+              }
+              const size = geometry === osmKit.car ? [2.6, 5.4] : geometry === osmKit.tree ? [4.6, 4.6] : null;
+              if (size) {
+                const blob = fx.blobs.underEach(mesh, size[0]!, size[1]!);
+                group.add(blob);
+                disposables.push({ dispose: () => (fx.blobs.forget(blob), blob.dispose()) });
+              }
+            }
             group.add(mesh);
             disposables.push({ dispose: () => mesh.dispose() });
           }
@@ -278,7 +372,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
           const o = other >= 0 ? chunks.get(other) : undefined;
           if (o && other !== k && !o.deps?.includes(k)) o.sig = '\u0000stale';
         }
-        chunks.set(k, { group, sig: loader.signature(d0, d1), osm: true, buildings: geo.counts.buildings, disposables, claimed: geo.claimed, deps: geo.deps, ...(debug ? { debug } : {}) });
+        chunks.set(k, { group, sig: loader.signature(d0, d1), osm: true, buildings: geo.counts.buildings, disposables, claimed: geo.claimed, deps: geo.deps, ...extra, ...(debug ? { debug } : {}) });
         return;
       }
       const tiles = chunkTiles(k);
@@ -293,7 +387,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         disposables.push(geo.wires);
       }
       scene.add(group);
-      chunks.set(k, { group, sig: store.signature(tiles) + '|' + (loader?.signature(d0, d1) ?? ''), osm: false, buildings: geo.counts.buildings, disposables });
+      chunks.set(k, { group, sig: store.signature(tiles) + '|' + (loader?.signature(d0, d1) ?? ''), osm: false, buildings: geo.counts.buildings, disposables, ...extra });
     };
     const dropChunk = (k: number, leaving = false): void => {
       const c = chunks.get(k);
@@ -324,7 +418,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         if (spec.d < d - SIGN_BEHIND_M || spec.d > d + SIGN_AHEAD_M) continue;
         const key = `${spec.name}@${Math.round(spec.d)}`;
         if (signs.has(key)) continue;
-        const sign = createSign(spec.name);
+        const sign = createSign(spec.name, newLook);
         placeSign(sign.group, cl, spec.d);
         scene.add(sign.group);
         signs.set(key, { spec, sign });
@@ -341,7 +435,11 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     const self: Cyclist = createCyclist(SELF_COLOR, 1.5);
     self.group.rotation.order = 'YXZ';
     scene.add(self.group);
-    const traffic = createTraffic(scene, cl, Math.round(cl.totalDistance) + 1, live.current.distance, { drive });
+    fx?.blobs.under(self.group, 1.1, 2.9);
+    const traffic = createTraffic(scene, cl, Math.round(cl.totalDistance) + 1, live.current.distance, {
+      drive,
+      ...(fx ? { lit: true, onAdd: (o: THREE.Object3D, kind: 'car' | 'bike') => fx.blobs.under(o, kind === 'car' ? 2.6 : 1.1, kind === 'car' ? 5.4 : 2.9) } : {}),
+    });
     // Riding style, smoothed so the rider eases between postures.
     const style = { grade: 0, speed: 0, stand: 0, tuck: 0, mode: 'sit' as 'sit' | 'climb' | 'sprint' | 'descent' };
     const gp = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
@@ -371,6 +469,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         if (!p) {
           const cyclist = createCyclist(color, 1.5);
           scene.add(cyclist.group);
+          fx?.blobs.under(cyclist.group, 1.1, 2.9);
           const label = document.createElement('div');
           label.className = 'street-label';
           label.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;font:700 15px/1 "Barlow Condensed","Arial Narrow",Arial,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#fff;text-shadow:0 0 3px #000,0 1px 4px #000,0 0 8px rgba(0,0,0,.6);display:none;will-change:transform';
@@ -409,6 +508,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     const lookTarget = new THREE.Vector3();
     const proj = new THREE.Vector3();
     let selfWheel = 0, lastD = -1, lastNow = performance.now();
+    let far: [number, number, number] | null = null;
     let yaw: number | null = null, yawAt = 0, debugAt = 0;
     /** `?osmdebug=1`: what is near the rider, with OSM ids and heights, in the console. */
     const printNearby = (d: number, x: number, y: number, z: number): void => {
@@ -429,7 +529,8 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     const frameFn = (now: number) => {
       raf = requestAnimationFrame(frameFn);
       if (lost) return;
-      const dt = Math.min(0.1, (now - lastNow) / 1000);
+      const rawMs = now - lastNow;
+      const dt = Math.min(0.1, rawMs / 1000);
       lastNow = now;
       const t0 = performance.now();
       const { riding: isRiding, others: peerList } = live.current;
@@ -556,20 +657,40 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       firstFrame = false;
 
       // Light and sky follow me so the shadows stay sharp where it matters.
-      sun.position.set(rp.x + 42, rp.y + 72, rp.z + 28);
-      sun.target.position.set(rp.x, rp.y, rp.z);
-      sun.target.updateMatrixWorld();
-      sky.group.position.copy(camera.position);
+      if (fx) {
+        fx.follow(rp.x, rp.y, rp.z, base.tx, base.tz, now);
+        // The land further out takes the colour of the land in view, and changes slowly.
+        let n = 0, r = 0, gr = 0, b = 0;
+        for (const c of chunks.values()) if (c.land) (n++, (r += c.land[0]), (gr += c.land[1]), (b += c.land[2]));
+        if (n) {
+          const e = far ? 1 - Math.exp(-dt / 2) : 1;
+          far ??= [0, 0, 0];
+          far = [far[0] + (r / n - far[0]) * e, far[1] + (gr / n - far[1]) * e, far[2] + (b / n - far[2]) * e];
+          fx.setFarGround(...far);
+        }
+        for (const c of chunks.values()) {
+          const cast = c.at ? fx.casts(c.at.x, c.at.z, c.at.r) : true;
+          for (const o of c.casters ?? []) o.castShadow = cast;
+          // Detailed trees near the rider, simple ones beyond.
+          if (c.trees && c.at) c.trees.geometry = fx.near(c.at.x, c.at.z, c.at.r) ? fx.trees.near : fx.trees.far;
+        }
+      } else old?.follow(rp.x, rp.y, rp.z, camera);
 
       renderer.render(scene, camera);
 
       // If this computer struggles, turn the costly parts off.
       frameMs = frameMs * 0.92 + (performance.now() - t0 + dt * 0) * 0.08;
-      if (quality > 0 && dt > 0.045) slow++;
+      if (fx) {
+        if (!fixedQuality && isRiding && governor.frame(rawMs)) {
+          fx.setQuality(governor.tier);
+          renderer.setPixelRatio(pixelRatio());
+          resize();
+        }
+      } else if (quality > 0 && dt > 0.045) slow++;
       else slow = Math.max(0, slow - 1);
-      if (quality > 0 && slow > 90) {
+      if (old && quality > 0 && slow > 90) {
         quality = 0;
-        sun.castShadow = false;
+        old.sun.castShadow = false;
         renderer.setPixelRatio(1);
         resize();
       }
@@ -584,7 +705,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         dl('data-street-traffic', traffic.count);
         dl('data-street-signs', [...signs.values()].map((s) => `${s.spec.name}@${Math.round(s.spec.d)}`).join('|'));
         dl('data-street-style', style.mode);
-        dl('data-street-quality', quality);
+        dl('data-street-quality', fx ? fx.quality : quality);
         dl('data-street-drive', drive);
         dl('data-street-osm', loader ? loader.status.phase : 'off');
         dl('data-street-osm-error', loader?.status.lastError ?? '');
@@ -611,7 +732,9 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       self.dispose();
       peers.forEach((p) => p.cyclist.dispose());
       peers.clear();
-      sky.dispose();
+      unsubscribe();
+      fx?.dispose();
+      old?.dispose();
       windowTexture.dispose();
       Object.values(mats).forEach((m) => m.dispose());
       renderer.domElement.removeEventListener('webglcontextlost', onLost);

@@ -19,8 +19,8 @@ export const LANE_ONCOMING_CAR = -1.9;
 export const LANE_ONCOMING_BIKE = -3.1;
 export const LANE_SAME_BIKE = 3.0;
 
-/** Shared geometry and materials for the cars: one set for all of them. */
-export function createCarKit() {
+/** Shared geometry and materials for the cars: one set for all of them. `lit` lamps glow in the light of the scene instead of being flat colour. */
+export function createCarKit(lit = false) {
   const geos: THREE.BufferGeometry[] = [];
   const mats = new Map<string, THREE.Material>();
   const g = <T extends THREE.BufferGeometry>(x: T): T => (geos.push(x), x);
@@ -32,7 +32,7 @@ export function createCarKit() {
   const basic = (hex: string) => {
     const key = `basic:${hex}`;
     let m = mats.get(key);
-    if (!m) mats.set(key, (m = new THREE.MeshBasicMaterial({ color: hex })));
+    if (!m) mats.set(key, (m = lit ? new THREE.MeshLambertMaterial({ color: hex, emissive: hex, emissiveIntensity: 0.35 }) : new THREE.MeshBasicMaterial({ color: hex })));
     return m;
   };
   const bodyG = g(new THREE.BoxGeometry(1.8, 0.62, 4.3));
@@ -96,6 +96,10 @@ export interface TrafficOptions {
   spawnAhead?: [number, number];
   /** Which side traffic keeps to. Right unless said otherwise. */
   drive?: DriveSide;
+  /** Lamps lit by the scene. */
+  lit?: boolean;
+  /** Called with each car and cyclist made. */
+  onAdd?: (object: THREE.Object3D, kind: 'car' | 'bike') => void;
 }
 
 export interface Traffic {
@@ -106,11 +110,11 @@ export interface Traffic {
 }
 
 export function createTraffic(scene: THREE.Scene, cl: Centerline, seed: number, riderD0: number, opts: TrafficOptions = {}): Traffic {
-  const { cars = 4, oncomingBikes = 3, passingBikes = 3, spawnAhead = [220, 900], drive = 'right' } = opts;
+  const { cars = 4, oncomingBikes = 3, passingBikes = 3, spawnAhead = [220, 900], drive = 'right', lit = false, onAdd } = opts;
   let s = (seed * 2654435761) % 2147483647 || 1;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const between = (a: number, b: number) => a + rnd() * (b - a);
-  const kit = createCarKit();
+  const kit = createCarKit(lit);
   const agents: Agent[] = [];
   const cyclists: Cyclist[] = [];
 
@@ -129,6 +133,7 @@ export function createTraffic(scene: THREE.Scene, cl: Centerline, seed: number, 
     }
     object.rotation.order = 'YXZ';
     scene.add(object);
+    onAdd?.(object, kind);
     // Same-direction cyclists start on both sides of the rider so some pass and some get passed.
     const d = dir > 0 ? riderD0 + between(-60, 160) : riderD0 + between(spawnAhead[0], spawnAhead[1]);
     agents.push({ kind, dir, d, speed, lateral, object, cyclist, wheel: 0 });

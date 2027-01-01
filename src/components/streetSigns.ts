@@ -81,13 +81,14 @@ function nameTexture(name: string): THREE.CanvasTexture {
 }
 
 /** A gantry over the whole road with the name on a green panel facing the oncoming rider. */
-export function createSign(name: string): { group: THREE.Group; dispose(): void } {
+export function createSign(name: string, lit = false): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
   const disposables: { dispose(): void }[] = [];
   const steel = new THREE.MeshLambertMaterial({ color: '#8d939c' });
   const back = new THREE.MeshLambertMaterial({ color: '#5d6570' });
   const tex = nameTexture(name);
-  const face = new THREE.MeshBasicMaterial({ map: tex });
+  // Lit like everything else, with a little glow so the name stays readable in the shade.
+  const face = lit ? new THREE.MeshLambertMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.25 }) : new THREE.MeshBasicMaterial({ map: tex });
   disposables.push(steel, back, tex, face);
   const post = new THREE.CylinderGeometry(0.13, 0.15, 7.2, 8);
   const beam = new THREE.BoxGeometry(9.4, 0.28, 0.28);

@@ -3,6 +3,7 @@ import { describeService } from '@/ble/uuids';
 import { useLive } from '@/store/live';
 import { MapCacheControl } from './MapCacheControl';
 import { SourceNotice } from './SourceNotice';
+import { StreetLightControl } from './StreetLightControl';
 
 const time = (at: number) => new Date(at).toLocaleTimeString([], { hour12: false });
 
@@ -54,6 +55,8 @@ export function Diagnostics() {
           ? log.map((e) => `${time(e.at)}  ${e.level.toUpperCase().padEnd(5)} ${e.message}`).join('\n')
           : 'Nothing logged yet.'}
       </pre>
+
+      <StreetLightControl />
 
       <MapCacheControl />
 

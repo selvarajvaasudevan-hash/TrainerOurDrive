@@ -6,7 +6,7 @@
  */
 
 /** Bump when the shape or meaning of a piece changes: cached pieces of another version are ignored. */
-export const OSM_DATA_VERSION = 1;
+export const OSM_DATA_VERSION = 2;
 
 /** Features are kept this far from the route, m. */
 export const CORRIDOR_M = 250;
@@ -43,7 +43,8 @@ export interface BuildingSet {
   pts: Float32Array;
 }
 
-export const BUILDING_FLAG = { part: 1, dense: 2, shop: 4 } as const;
+/** `overhead`: a roof, canopy or structure on a layer above the ground: never extruded from the ground. */
+export const BUILDING_FLAG = { part: 1, dense: 2, shop: 4, overhead: 8 } as const;
 
 /** Roads, paths and railways: polylines (runs of a way that lie in the corridor). */
 export interface LineSet {

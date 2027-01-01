@@ -448,7 +448,7 @@ function buildingSet(list: { draft: BuildingDraft; dense: boolean }[], _names: N
     s.material[i] = materialCode(t['building:material'] ?? t['building:facade:material']);
     s.colour[i] = parseColour(t['building:colour'] ?? t['building:facade:colour']);
     s.roofColour[i] = parseColour(t['roof:colour'] ?? t['building:roof:colour']);
-    s.flags[i] = (d.part ? BUILDING_FLAG.part : 0) | (dense ? BUILDING_FLAG.dense : 0) | (d.hasShop ? BUILDING_FLAG.shop : 0);
+    s.flags[i] = (d.part ? BUILDING_FLAG.part : 0) | (dense ? BUILDING_FLAG.dense : 0) | (d.hasShop ? BUILDING_FLAG.shop : 0) | (parseNumber(t.layer ?? t['building:layer']) > 0 || t.man_made === 'canopy' || t.amenity === 'shelter' ? BUILDING_FLAG.overhead : 0);
     s.shop[i] = d.shop;
     s.ringStart[i] = rings;
     for (const ring of d.rings) {

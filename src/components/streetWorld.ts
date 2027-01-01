@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type Centerline, roadOffset } from './streetGeo';
+import { type Centerline, bendLimits, roadOffset } from './streetGeo';
 import type { DriveSide } from '@/osm/region';
 import { sideSign } from '@/osm/region';
 import type { Building } from './streetTiles';
@@ -199,11 +199,12 @@ export function buildChunk(cl: Centerline, d0: number, d1: number, buildings: Bu
   const counts = { buildings: 0, trees: 0, poles: 0, skipped: 0 };
 
   // ---- road, kerbs, sidewalks, grass: strips along the road ----
-  const at = (i: number, lateral: number, yOff: number): [number, number, number] => [
-    cl.x[i]! - cl.tz[i]! * lateral,
-    cl.y[i]! + yOff,
-    cl.z[i]! + cl.tx[i]! * lateral,
-  ];
+  const caps = bendLimits(cl, i0, i1);
+  const at = (i: number, lateral0: number, yOff: number): [number, number, number] => {
+    const k = Math.min(i1 - i0, Math.max(0, i - i0));
+    const lateral = lateral0 > 0 ? Math.min(lateral0, caps.right[k]!) : Math.max(lateral0, -caps.left[k]!);
+    return [cl.x[i]! - cl.tz[i]! * lateral, cl.y[i]! + yOff, cl.z[i]! + cl.tx[i]! * lateral];
+  };
   const strip = (l0: number, l1: number, yOff: number, color: (i: number) => THREE.Color): void => {
     for (let i = i0; i < i1; i++) {
       const c = color(i);

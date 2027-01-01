@@ -11,11 +11,12 @@ import {
   unit,
 } from '@/osm/rules';
 import { BUILDING_FLAG, LAND, LINE_FLAG } from '@/osm/types';
+import { KIND } from '@/osm/rules';
 import type { BuildingRef, LineRef, OsmWorld } from '@/osm/world';
-import { type Centerline, roadAt } from './streetGeo';
+import { BLEND_MAX_DY_M, type Centerline, bendLimits, earlierLeg, forSamplesIn, groundAt, nearestRoute, roadAt } from './streetGeo';
 import { type InstanceBatch, InstanceList, emptyBatch } from './streetOsmKit';
 import { SIGNS_PER_ATLAS, signUv } from './streetOsmTextures';
-import { Builder, KERB_HEIGHT, PALETTE, SIDEWALK_WIDTH, clearOfRoad, col, distToRoad, mulberry32, pointInRing } from './streetWorld';
+import { Builder, KERB_HEIGHT, PALETTE, SIDEWALK_WIDTH, col, distToRoad, mulberry32, pointInRing } from './streetWorld';
 
 /**
  * One 200 m chunk of street built from real OpenStreetMap data: the road as mapped (width,
@@ -34,8 +35,47 @@ const MAX_LAMPS = 80;
 const SHOPFRONT_M = 3.4;
 const PARAPET_M = 0.7;
 const BAY_M = 3.2;
+/** Bridge decks: how steeply they ramp, how high they get, and the room under them where something passes. */
+const DECK_GRADE = 0.06;
+const DECK_MAX_M = 8;
+const DECK_CLEARANCE_M = 5.2;
+const DECK_CROSSING_GRADE = 0.1;
+/** A building's footprint this near the route line is in the road. */
+const BUILDING_ROUTE_CLEAR_M = 4;
+/** The slab of a canopy or roof over the road stands this high over the ground under it, m. */
+const CANOPY_HEIGHT_M = 5.5;
+
+
+/** One line of the `?osmdebug=1` report: something the chunk drew (or left out), with the heights it was given. */
+export interface OsmDebugRecord {
+  kind: 'road' | 'building';
+  id: number;
+  /** Short facts: class, layer, bridge, height tags and so on. */
+  info: string;
+  built: boolean;
+  /** Why it was left out. */
+  why?: string;
+  /** Lowest and highest height given to what was drawn, m. */
+  y0: number;
+  y1: number;
+  /** The ground (route) height the lookup used, lowest and highest, m. */
+  g0: number;
+  g1: number;
+  /** Where it is in the plan, for the outline and the report. */
+  x: number;
+  z: number;
+  /** Distance from the route line, m. */
+  d: number;
+  outline?: [number, number][];
+}
 
 export interface OsmChunkInput {
+  debug?: OsmDebugRecord[];
+  /** This chunk's number, and the buildings already drawn by other live chunks (id -> chunk): each is drawn once. */
+  chunk?: number;
+  claims?: Map<number, number>;
+  /** Whether another chunk is drawn right now, so a road both legs of the route share is drawn once. */
+  isLive?: (chunk: number) => boolean;
   cl: Centerline;
   d0: number;
   d1: number;
@@ -60,6 +100,10 @@ export interface OsmChunkGeometry {
   signals: InstanceBatch;
   cars: InstanceBatch;
   counts: { buildings: number; trees: number; lamps: number; signals: number; cars: number; roads: number; skipped: number };
+  /** Buildings this chunk drew (and now holds the claim on). */
+  claimed: number[];
+  /** Chunks whose being drawn, or not, changed what this one drew: rebuild when one of them goes. */
+  deps: number[];
 }
 
 type V3 = [number, number, number];
@@ -250,11 +294,51 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   const urban = buildingRefs.length >= 8;
   const prof = roadProfile(cl, i0, i1, roadRefs, urban);
 
+  const chunkId = inp.chunk ?? Math.round(d0 / Math.max(1, d1 - d0));
+  const chunkLen = Math.max(1, d1 - d0);
+  const deps = new Set<number>();
+  const claimed: number[] = [];
+
+  // A stretch of the route that lies on an earlier leg which is drawn now is the same road: draw it once.
+  const dup = new Uint8Array(n);
+  if (inp.isLive) {
+    for (let i = i0; i <= i1; i++) {
+      const j = earlierLeg(cl, i);
+      if (j < 0) continue;
+      const other = Math.floor((j * cl.step) / chunkLen);
+      if (other !== chunkId && inp.isLive(other)) {
+        dup[i - i0] = 1;
+        deps.add(other);
+      }
+    }
+  }
+  const isDup = (i: number) => dup[Math.min(n - 1, Math.max(0, i - i0))] === 1;
+
+  // How far out each side of the road an offset can go before the bend folds it over (the inside of a tight turn).
+  const { right: capRight, left: capLeft } = bendLimits(cl, i0, i1);
+
   const ground = new Builder(), walls = new Builder(), shop = new Builder(), roofs = new Builder(), props = new Builder(), signs = new Builder();
   const trees = new InstanceList(), lamps = new InstanceList(), signals = new InstanceList(), cars = new InstanceList();
   const signNames: string[] = [];
 
-  const at = (i: number, lateral: number, yOff: number): V3 => [cl.x[i]! - cl.tz[i]! * lateral, cl.y[i]! + yOff, cl.z[i]! + cl.tx[i]! * lateral];
+  /**
+   * False for a point that lies on the far side of another stretch of the route that is at a
+   * different height (a hairpin above or below, a road under a bridge): that stretch's own chunk
+   * draws the ground, the trees and the buildings there, at its own height. Otherwise this
+   * chunk's ground would roof over the other road, or sit under it.
+   */
+  const ownSide = (x: number, z: number): boolean => {
+    const f = nearestRoute(cl, x, z);
+    if (f.i >= near0 && f.i <= near1) return true;
+    const own = distToRoad(cl, near0, near1, x, z);
+    return Math.abs(cl.y[f.i]! - cl.y[own.i]!) <= BLEND_MAX_DY_M;
+  };
+
+  const at = (i: number, lateral0: number, yOff: number): V3 => {
+    const k = Math.min(n - 1, Math.max(0, i - i0));
+    const lateral = lateral0 > 0 ? Math.min(lateral0, capRight[k]!) : Math.max(lateral0, -capLeft[k]!);
+    return [cl.x[i]! - cl.tz[i]! * lateral, cl.y[i]! + yOff, cl.z[i]! + cl.tx[i]! * lateral];
+  };
   const half = (i: number) => prof.half[Math.min(n - 1, Math.max(0, i - i0))]!;
   const sw = (i: number) => prof.sidewalk[Math.min(n - 1, Math.max(0, i - i0))]!;
   /** Lateral distance where the sidewalk (or the verge) of a side ends. s is -1 left, +1 right. */
@@ -262,7 +346,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
 
   const ribbon = (latA: (i: number) => number, latB: (i: number) => number, yOff: number, color: THREE.Color | ((i: number) => THREE.Color), skip?: (i: number) => boolean): void => {
     for (let i = i0; i < i1; i++) {
-      if (skip?.(i)) continue;
+      if (skip?.(i) || (isDup(i) && isDup(i + 1))) continue;
       const c = typeof color === 'function' ? color(i) : color;
       const a = at(i, latA(i), yOff), b = at(i, latB(i), yOff), e = at(i + 1, latB(i + 1), yOff), f = at(i + 1, latA(i + 1), yOff);
       ground.quad(ground.vert(...a, c), ground.vert(...b, c), ground.vert(...e, c), ground.vert(...f, c), 0, 1, 0);
@@ -277,7 +361,10 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   rows.push(i1);
   const landVertex = (i: number, s: -1 | 1, off: number): { idx: number; cls: number } => {
     const lateral = s * (outer(i, s) - 0.05 + off);
-    const [x, y, z] = at(i, lateral, 0);
+    const [x, yRoad, z] = at(i, lateral, 0);
+    if (off > 0 && !ownSide(x, z)) return { idx: -1, cls: 0 };
+    // One ground for the whole route: further from the road it is the shared surface, at the road it is the road.
+    const y = yRoad + (groundAt(cl, x, z, near0, near1) - yRoad) * Math.min(1, off / 8);
     const cls = world.landAt(x, z);
     const t = Math.min(1, off / 120);
     const base = cls && LAND_COLOR[cls] ? col(LAND_COLOR[cls]!) : col(near).clone().lerp(col(far), t);
@@ -288,9 +375,13 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   for (const s of [-1, 1] as const) {
     let prev: number[] | null = null;
     for (const i of rows) {
+      const skipRow = isDup(i) && prev !== null && isDup(rows[Math.max(0, rows.indexOf(i) - 1)]!);
       const cur = LAND_OFFSETS.map((off) => landVertex(i, s, off).idx);
-      if (prev) {
-        for (let k = 0; k + 1 < cur.length; k++) ground.quad(prev[k]!, prev[k + 1]!, cur[k + 1]!, cur[k]!, 0, 1, 0);
+      if (prev && !skipRow) {
+        for (let k = 0; k + 1 < cur.length; k++) {
+          if (prev[k]! < 0 || prev[k + 1]! < 0 || cur[k + 1]! < 0 || cur[k]! < 0) continue;
+          ground.quad(prev[k]!, prev[k + 1]!, cur[k + 1]!, cur[k]!, 0, 1, 0);
+        }
       }
       prev = cur;
     }
@@ -309,7 +400,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     const has = (i: number) => (sw(i) & bit) !== 0;
     // The kerb's riser, then the kerb top and the sidewalk.
     for (let i = i0; i < i1; i++) {
-      if (!has(i) || !has(i + 1)) continue;
+      if (!has(i) || !has(i + 1) || (isDup(i) && isDup(i + 1))) continue;
       const a = at(i, s * half(i), 0), b = at(i, s * half(i), KERB_HEIGHT), e = at(i + 1, s * half(i + 1), KERB_HEIGHT), f = at(i + 1, s * half(i + 1), 0);
       ground.quad(ground.vert(...a, kerbC), ground.vert(...b, kerbC), ground.vert(...e, kerbC), ground.vert(...f, kerbC), -cl.tz[i]! * s * -1, 0, cl.tx[i]! * s * -1);
     }
@@ -335,45 +426,125 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   // Bridge parapets on the route's own road.
   for (const s of [-1, 1] as const) {
     for (let i = i0; i < i1; i++) {
-      if (!prof.bridge[i - i0] || !prof.bridge[i + 1 - i0]) continue;
+      if (!prof.bridge[i - i0] || !prof.bridge[i + 1 - i0] || (isDup(i) && isDup(i + 1))) continue;
       const a = at(i, s * half(i), 0), b = at(i, s * half(i), 0.95), e = at(i + 1, s * half(i + 1), 0.95), f = at(i + 1, s * half(i + 1), 0);
       ground.quad(ground.vert(...a, kerbC), ground.vert(...b, kerbC), ground.vert(...e, kerbC), ground.vert(...f, kerbC), -cl.tz[i]! * s, 0, cl.tx[i]! * s);
     }
   }
 
   // ---- side streets, paths and railways ----
+  const routeHalfAt = (i: number) => (i >= i0 && i <= i1 ? half(i) : 5);
+  /** Whether the route at sample i is drawn as a road right now: in this chunk, or in another live one. */
+  const routeDrawn = (i: number): boolean => {
+    if (i >= i0 && i <= i1) return true;
+    if (!inp.isLive) return true;
+    const o = Math.floor((i * cl.step) / chunkLen);
+    if (!inp.isLive(o)) return false;
+    deps.add(o);
+    return true;
+  };
   const clip = (x: number, z: number): { y: number; blocked: boolean; d: number } => {
-    const r = distToRoad(cl, near0, near1, x, z);
-    return { y: cl.y[r.i]!, blocked: r.d < half(r.i) + SIDEWALK_WIDTH + 0.6, d: r.d };
+    const r = nearestRoute(cl, x, z);
+    return { y: groundAt(cl, x, z, near0, near1), blocked: r.d < routeHalfAt(r.i) + SIDEWALK_WIDTH + 0.6 && routeDrawn(r.i), d: r.d };
   };
   const routeWays = new Set<number>();
   for (let k = 0; k < n; k++) if (prof.way[k]) routeWays.add(prof.way[k]!);
+  const cands = candidatesFor(roadRefs, box.minX, box.minZ, box.maxX, box.maxZ);
+  const wayHalf = (set: LineRef['set'], i: number): number => {
+    const w = set.width[i]!;
+    return (Number.isFinite(w) && w > 0 ? w : set.lanes[i]! > 0 ? set.lanes[i]! * LANE_WIDTH_M : (DEFAULT_WIDTH[set.cls[i]!] ?? 5)) / 2;
+  };
+  /** A way that is a bridge deck: tagged so, or on a layer above the ground. */
+  const isDeckWay = (set: LineRef['set'], i: number): boolean => ((set.flags[i]! & LINE_FLAG.bridge) !== 0 && set.layer[i]! >= 0) || set.layer[i]! > 0;
+  // Where the route itself is on a bridge, a stretch wider than this chunk so a deck beside it is judged right at the edges too.
+  let bridgeSpots: [number, number][] | null = null;
+  const routeBridgeSpots = (): [number, number][] => {
+    if (bridgeSpots) return bridgeSpots;
+    const a = Math.max(0, i0 - 60), b = Math.min(cl.n - 1, i1 + 60);
+    const p = roadProfile(cl, a, b, roadRefs, urban);
+    bridgeSpots = [];
+    for (let k = 0; k <= b - a; k += 2) if (p.bridge[k]) bridgeSpots.push([cl.x[a + k]!, cl.z[a + k]!]);
+    return bridgeSpots;
+  };
   for (const ref of roadRefs) {
     const { set, i } = ref;
     const cls = set.cls[i]!, flags = set.flags[i]!;
     if (flags & LINE_FLAG.tunnel) continue;
     if (routeWays.has(set.id[i]!)) continue;
     const w = set.width[i]!;
-    const halfW = (Number.isFinite(w) && w > 0 ? w : set.lanes[i]! > 0 ? set.lanes[i]! * LANE_WIDTH_M : (DEFAULT_WIDTH[cls] ?? 5)) / 2;
-    const lift = flags & LINE_FLAG.bridge && set.layer[i]! > 0 ? Math.min(set.layer[i]!, 2) * 5.2 : 0;
-    const yOff = 0.02 + cls * 0.001 + lift;
+    const halfW = wayHalf(set, i);
+    const deck = isDeckWay(set, i) && cls <= 11;
+    const yOff = 0.02 + cls * 0.001;
     const color = col(roadColour(cls, set.surface[i]!));
-    let prev: { a: V3; b: V3; ok: boolean } | null = null;
+    let prev: { a: V3; b: V3; ok: boolean; lifted: boolean } | null = null;
+    const dbg = inp.debug ? { y0: Infinity, y1: -Infinity, g0: Infinity, g1: -Infinity, drawn: 0, dmin: Infinity, x: 0, z: 0, hMax: 0 } : null;
     // Roads are drawn every 16 m (the ground under them is only as detailed as that); footpaths, which are many, only near the road.
     const pts = dense(set.pts, set.ptStart[i]!, set.ptStart[i + 1]!, 16);
+    const ground0 = pts.map(([px, pz]) => clip(px, pz));
+    // A deck rises from the ground at its ends at a gentle grade, and over the route or another road
+    // it is high enough to pass over. Where the route itself is on a bridge, the deck is at the route's height.
+    const lift = new Float32Array(pts.length);
+    if (deck) {
+      const s = new Float32Array(pts.length);
+      for (let k = 1; k < pts.length; k++) s[k] = s[k - 1]! + Math.hypot(pts[k]![0] - pts[k - 1]![0], pts[k]![1] - pts[k - 1]![1]);
+      const L = s[pts.length - 1]!;
+      const need = new Float32Array(pts.length);
+      // Where another leg of the route runs along this very road, the route is on the deck: same level.
+      const along: [number, number][] = [];
+      for (let k = 0; k < pts.length; k++) {
+        const [px, pz] = pts[k]!;
+        const r = nearestRoute(cl, px, pz);
+        if (r.d < routeHalfAt(r.i) + 2.5) {
+          const wd = nearOnWay(set, i, px, pz);
+          if (Math.abs(wd.dx * cl.tx[r.i]! + wd.dz * cl.tz[r.i]!) > 0.85) along.push([px, pz]);
+          else need[k] = DECK_CLEARANCE_M;
+        } else {
+          for (const c of cands) {
+            if (c.ref.set === set && c.ref.i === i) continue;
+            const o = c.ref.set, oi = c.ref.i;
+            if (o.cls[oi]! > 9 || isDeckWay(o, oi) || (o.flags[oi]! & LINE_FLAG.tunnel) || o.layer[oi]! < 0) continue;
+            if (px < c.minX - 12 || px > c.maxX + 12 || pz < c.minZ - 12 || pz > c.maxZ + 12) continue;
+            if (nearOnWay(o, oi, px, pz).d < wayHalf(o, oi) + 2.5) {
+              need[k] = DECK_CLEARANCE_M;
+              break;
+            }
+          }
+        }
+      }
+      for (let k = 0; k < pts.length; k++) {
+        const ramp = Math.min(DECK_MAX_M, DECK_GRADE * s[k]!, DECK_GRADE * (L - s[k]!));
+        let h = ramp;
+        for (let j = 0; j < pts.length; j++) if (need[j]! > 0) h = Math.max(h, need[j]! - DECK_CROSSING_GRADE * Math.abs(s[k]! - s[j]!));
+        // On the route's own bridge the deck is the route's level.
+        let dB = Infinity;
+        for (const bs of routeBridgeSpots()) dB = Math.min(dB, Math.hypot(bs[0] - pts[k]![0], bs[1] - pts[k]![1]));
+        for (const a of along) dB = Math.min(dB, Math.hypot(a[0] - pts[k]![0], a[1] - pts[k]![1]));
+        const same = Math.min(1, Math.max(0, (dB - 35) / 25));
+        lift[k] = h * same;
+      }
+    }
     for (let k = 0; k < pts.length; k++) {
       const [px, pz] = pts[k]!;
       const q = pts[Math.min(pts.length - 1, k + 1)]!, o = pts[Math.max(0, k - 1)]!;
       const dx = q[0] - o[0], dz = q[1] - o[1];
       const len = Math.hypot(dx, dz) || 1;
       const nx = -dz / len, nz = dx / len;
-      const c = clip(px, pz);
+      const c = ground0[k]!;
       const inBox = px >= box.minX && px <= box.maxX && pz >= box.minZ && pz <= box.maxZ;
-      const ok = !c.blocked && inBox && (cls < 12 || c.d < FOOTPATH_REACH_M);
-      const a: V3 = [px + nx * halfW, c.y + yOff, pz + nz * halfW], b: V3 = [px - nx * halfW, c.y + yOff, pz - nz * halfW];
+      const ok = !c.blocked && inBox && (cls < 12 || c.d < FOOTPATH_REACH_M) && ownSide(px, pz);
+      const yy = c.y + yOff + lift[k]!;
+      const a: V3 = [px + nx * halfW, yy, pz + nz * halfW], b: V3 = [px - nx * halfW, yy, pz - nz * halfW];
+      const lifted = lift[k]! > 0.3;
       if (prev?.ok && ok) {
+        if (dbg) {
+          dbg.y0 = Math.min(dbg.y0, a[1], b[1]), dbg.y1 = Math.max(dbg.y1, a[1], b[1]);
+          dbg.g0 = Math.min(dbg.g0, c.y), dbg.g1 = Math.max(dbg.g1, c.y);
+          dbg.dmin = Math.min(dbg.dmin, c.d);
+          dbg.hMax = Math.max(dbg.hMax, lift[k]!);
+          dbg.drawn++, (dbg.x = px), (dbg.z = pz);
+        }
         ground.quad(ground.vert(...prev.a, color), ground.vert(...prev.b, color), ground.vert(...b, color), ground.vert(...a, color), 0, 1, 0);
-        if (lift > 0) {
+        if (lifted || prev.lifted) {
           // A bridge deck seen from the side: a concrete edge hanging below.
           for (const [p0, p1] of [[prev.a, a], [prev.b, b]] as const) {
             ground.quad(ground.vert(...p0, kerbC), ground.vert(p0[0], p0[1] - 0.8, p0[2], kerbC), ground.vert(p1[0], p1[1] - 0.8, p1[2], kerbC), ground.vert(...p1, kerbC), 0, 0, 1);
@@ -381,7 +552,10 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
         }
         counts.roads++;
       }
-      prev = { a, b, ok };
+      prev = { a, b, ok, lifted };
+    }
+    if (dbg && dbg.drawn > 0 && (deck || flags & (LINE_FLAG.bridge | LINE_FLAG.tunnel) || set.layer[i]! !== 0)) {
+      inp.debug!.push({ kind: 'road', id: set.id[i]!, info: `cls ${cls} layer ${set.layer[i]} flags ${flags} width ${Number.isFinite(w) ? w : 'default'} deckLift<=${dbg.hMax.toFixed(1)}`, built: true, y0: dbg.y0, y1: dbg.y1, g0: dbg.g0, g1: dbg.g1, x: dbg.x, z: dbg.z, d: dbg.dmin });
     }
   }
   const ballast = col('#7b756c'), rail = col('#3a3a3c');
@@ -395,7 +569,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
       const len = Math.hypot(q[0] - o[0], q[1] - o[1]) || 1;
       const nx = -(q[1] - o[1]) / len, nz = (q[0] - o[0]) / len;
       const c = clip(px, pz);
-      const ok = !c.blocked && px >= box.minX && px <= box.maxX && pz >= box.minZ && pz <= box.maxZ;
+      const ok = !c.blocked && px >= box.minX && px <= box.maxX && pz >= box.minZ && pz <= box.maxZ && ownSide(px, pz);
       const l: V3 = [px + nx * 1.7, c.y + 0.03, pz + nz * 1.7], r: V3 = [px - nx * 1.7, c.y + 0.03, pz - nz * 1.7];
       if (prev?.ok && ok) {
         ground.quad(ground.vert(...prev.l, ballast), ground.vert(...prev.r, ballast), ground.vert(...r, ballast), ground.vert(...l, ballast), 0, 1, 0);
@@ -425,7 +599,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     const hw = onRoute ? half(r.i) : (DEFAULT_WIDTH[7] ?? 5.8) / 2;
     // A crossing on the route: stripes run along the road, laid across it. (dx, dz) is the road's direction.
     const nx = -dz, nz = dx;
-    const baseY = cl.y[r.i]! + 0.035;
+    const baseY = (onRoute ? cl.y[r.i]! : groundAt(cl, x, z, near0, near1)) + 0.035;
     for (let s = -hw + 0.5; s <= hw - 0.4; s += 1.0) {
       const cx = x + nx * s, cz = z + nz * s;
       const a: V3 = [cx - dx * 1.6 - nx * 0.25, baseY, cz - dz * 1.6 - nz * 0.25], b: V3 = [cx - dx * 1.6 + nx * 0.25, baseY, cz - dz * 1.6 + nz * 0.25];
@@ -443,14 +617,67 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
       const r = distToRoad(cl, i0, i1, cx, cz);
       return { ref, r };
     })
-    .filter(({ r }) => r.d <= CHUNK_REACH_M && !(r.i === i1 && i1 < cl.n - 1))
+    .filter(({ r, ref }) => r.d <= CHUNK_REACH_M && !(r.i === i1 && i1 < cl.n - 1) && ownSide(ref.set.cx[ref.i]!, ref.set.cz[ref.i]!))
     .sort((a, b) => a.r.d - b.r.d)
     .slice(0, MAX_BUILDINGS);
   const maxShops = Math.min(SIGNS_PER_ATLAS, 24);
+  /** Why a footprint can't be drawn where it is (it is in the road), or null. */
+  const blockReason = (ring: [number, number][]): string | null => {
+    let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
+    const pts: [number, number][] = [];
+    for (let k = 0; k < ring.length; k++) {
+      const a = ring[k]!, b = ring[(k + 1) % ring.length]!;
+      bx0 = Math.min(bx0, a[0]), bx1 = Math.max(bx1, a[0]), bz0 = Math.min(bz0, a[1]), bz1 = Math.max(bz1, a[1]);
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const steps = Math.max(1, Math.min(40, Math.ceil(len / 2.5)));
+      for (let m = 0; m < steps; m++) pts.push([a[0] + ((b[0] - a[0]) * m) / steps, a[1] + ((b[1] - a[1]) * m) / steps]);
+    }
+    // Anywhere on the route, whichever leg: the route line, the road's width.
+    for (const [x, z] of pts) {
+      const r = nearestRoute(cl, x, z);
+      if (r.d < BUILDING_ROUTE_CLEAR_M) return 'on the route line';
+      if (r.d < routeHalfAt(r.i) + 0.8) return 'within road width';
+    }
+    let inside = false;
+    forSamplesIn(cl, bx0 - 2, bz0 - 2, bx1 + 2, bz1 + 2, (k) => {
+      if (!inside && pointInRing(ring, cl.x[k]!, cl.z[k]!)) inside = true;
+    });
+    if (inside) return 'route inside the footprint';
+    // On a mapped carriageway on the ground.
+    for (const c of cands) {
+      const o = c.ref.set, oi = c.ref.i;
+      if (o.cls[oi]! > 9 || isDeckWay(o, oi) || (o.flags[oi]! & LINE_FLAG.tunnel) || o.layer[oi]! < 0) continue;
+      const hw = wayHalf(o, oi);
+      if (bx1 < c.minX - hw || bx0 > c.maxX + hw || bz1 < c.minZ - hw || bz0 > c.maxZ + hw) continue;
+      for (const [x, z] of pts) if (nearOnWay(o, oi, x, z).d < hw - 0.3) return `on road ${o.id[oi]}`;
+    }
+    return null;
+  };
   for (const { ref, r } of ownedHere) {
-    const built = buildBuilding(ref, r, cl, near0, near1, half(r.i), look, { walls, shop, roofs, signs, signNames, maxShops }, kept);
-    if (built) counts.buildings++;
-    else counts.skipped++;
+    const id = ref.set.id[ref.i]!;
+    // One drawing of every building: another chunk that has it keeps it.
+    const owner = inp.claims?.get(id);
+    if (owner !== undefined && owner !== chunkId) {
+      deps.add(owner);
+      continue;
+    }
+    const res: { why?: string; y0?: number; y1?: number } = {};
+    const built = buildBuilding(ref, cl, near0, near1, look, { walls, shop, roofs, signs, signNames, maxShops }, kept, blockReason, res);
+    if (built) {
+      counts.buildings++;
+      if (inp.claims) {
+        inp.claims.set(id, chunkId);
+        claimed.push(id);
+      }
+    } else counts.skipped++;
+    if (inp.debug && r.d < 60) {
+      const set = ref.set, k = ref.i;
+      const ring = buildingRings(ref)[0] ?? [];
+      inp.debug.push({
+        kind: 'building', id, info: `kind ${set.kind[k]} h ${set.height[k]} levels ${set.levels[k]} minH ${set.minHeight[k]} flags ${set.flags[k]}`,
+        built, ...(res.why ? { why: res.why } : {}), y0: res.y0 ?? NaN, y1: res.y1 ?? NaN, g0: cl.y[r.i]!, g1: cl.y[r.i]!, x: set.cx[k]!, z: set.cz[k]!, d: r.d, outline: ring,
+      });
+    }
   }
 
   // ---- trees, lamps, signals ----
@@ -461,8 +688,8 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   for (const t of mappedTrees) {
     const x = t.set.x[t.i]!, z = t.set.z[t.i]!, id = t.set.id[t.i]!;
     const tr = distToRoad(cl, near0, near1, x, z);
-    if (tr.d > PROP_REACH_M + 30 || tr.d < half(tr.i) + 0.3 || inBuilding(x, z)) continue;
-    trees.add(x, cl.y[tr.i]!, z, unit(id, 40) * 6.28, 0.8 + 0.55 * unit(id, 44), treeTint(id));
+    if (tr.d > PROP_REACH_M + 30 || tr.d < half(tr.i) + 0.3 || inBuilding(x, z) || !ownSide(x, z)) continue;
+    trees.add(x, groundAt(cl, x, z, near0, near1), z, unit(id, 40) * 6.28, 0.8 + 0.55 * unit(id, 44), treeTint(id));
     counts.trees++;
   }
   // Where the map has few trees, the sides of the road get a sparse generic row, so it isn't bare.
@@ -475,7 +702,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
         const p = at(i, lateral, 0);
         const cls = world.landAt(p[0], p[2]);
         if (cls === LAND.water || inBuilding(p[0], p[2])) continue;
-        trees.add(p[0], p[1], p[2], rand() * 6.28, 0.75 + rand() * 0.5, treeTint(d * 3 + s));
+        trees.add(p[0], groundAt(cl, p[0], p[2], near0, near1), p[2], rand() * 6.28, 0.75 + rand() * 0.5, treeTint(d * 3 + s));
         counts.trees++;
       }
     }
@@ -486,13 +713,14 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   for (let o = 3; o <= 110; o += 5) woodOffsets.push(o);
   woodLoop: for (const s of [-1, 1] as const) {
     for (const i of rows) {
+      if (isDup(i)) continue;
       for (const off of woodOffsets) {
         const jx = unit(i * 131 + off, 51 + s), jz = unit(i * 17 + off * 7, 61 + s);
         const p = at(i, s * (outer(i, s) + off + jx * 4), 0);
-        if (world.landAt(p[0] + (jz - 0.5) * 4, p[2]) !== LAND.wood) continue;
+        if (world.landAt(p[0] + (jz - 0.5) * 4, p[2]) !== LAND.wood || !ownSide(p[0], p[2])) continue;
         if (unit(i * 7 + off * 13 + s, 71) > 0.55) continue;
         if (wood >= MAX_WOOD_TREES) break woodLoop;
-        trees.add(p[0], p[1], p[2], jz * 6.28, 0.9 + 0.7 * jx, treeTint(i * 1000 + off));
+        trees.add(p[0], groundAt(cl, p[0], p[2], near0, near1), p[2], jz * 6.28, 0.9 + 0.7 * jx, treeTint(i * 1000 + off));
         wood++;
         counts.trees++;
       }
@@ -501,15 +729,15 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   for (const l of world.lampsIn(box)) {
     const x = l.set.x[l.i]!, z = l.set.z[l.i]!;
     const r = distToRoad(cl, near0, near1, x, z);
-    if (counts.lamps >= MAX_LAMPS || r.d > PROP_REACH_M || inBuilding(x, z)) continue;
-    lamps.add(x, cl.y[r.i]!, z, Math.atan2(cl.x[r.i]! - x, cl.z[r.i]! - z));
+    if (counts.lamps >= MAX_LAMPS || r.d > PROP_REACH_M || inBuilding(x, z) || !ownSide(x, z)) continue;
+    lamps.add(x, groundAt(cl, x, z, near0, near1), z, Math.atan2(cl.x[r.i]! - x, cl.z[r.i]! - z));
     counts.lamps++;
   }
   for (const l of world.signalsIn(box)) {
     const x = l.set.x[l.i]!, z = l.set.z[l.i]!;
     const r = distToRoad(cl, near0, near1, x, z);
-    if (r.d > PROP_REACH_M || inBuilding(x, z)) continue;
-    signals.add(x, cl.y[r.i]!, z, Math.atan2(cl.x[r.i]! - x, cl.z[r.i]! - z));
+    if (r.d > PROP_REACH_M || inBuilding(x, z) || !ownSide(x, z)) continue;
+    signals.add(x, groundAt(cl, x, z, near0, near1), z, Math.atan2(cl.x[r.i]! - x, cl.z[r.i]! - z));
     counts.signals++;
   }
 
@@ -548,6 +776,8 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     signals: signals.count ? signals.batch() : emptyBatch(),
     cars: cars.count ? cars.batch() : emptyBatch(),
     counts,
+    claimed,
+    deps: [...deps],
   };
 }
 
@@ -592,27 +822,87 @@ export function buildingRings(ref: BuildingRef): [number, number][][] {
   return rings;
 }
 
-function buildBuilding(
+/** A thin roof slab on a few posts, high enough to pass under: a canopy, a toll plaza, a bus shelter. */
+function drawCanopy(
   ref: BuildingRef,
-  nearest: { d: number; i: number },
   cl: Centerline,
   near0: number,
   near1: number,
-  roadHalf: number,
+  outer: [number, number][],
+  sinks: BuildingSinks,
+  res: { why?: string; y0?: number; y1?: number },
+): boolean {
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const p of outer) (x0 = Math.min(x0, p[0])), (x1 = Math.max(x1, p[0])), (z0 = Math.min(z0, p[1])), (z1 = Math.max(z1, p[1]));
+  if (x1 - x0 > 120 || z1 - z0 > 120) return ((res.why = 'canopy too large'), false);
+  // Over the highest ground under it, and over the route's own road, so the rider passes beneath.
+  let gTop = -Infinity, gLow = Infinity;
+  for (const p of outer) {
+    const g = groundAt(cl, p[0], p[1], near0, near1);
+    gTop = Math.max(gTop, g), gLow = Math.min(gLow, g);
+  }
+  forSamplesIn(cl, x0 - 3, z0 - 3, x1 + 3, z1 + 3, (k) => {
+    if (pointInRing(outer, cl.x[k]!, cl.z[k]!)) gTop = Math.max(gTop, cl.y[k]!);
+  });
+  const yTop = gTop + CANOPY_HEIGHT_M;
+  const slab = colorOf(0xb9b4a8), post = colorOf(0x8b8780);
+  try {
+    const contour = outer.map((p) => new THREE.Vector2(p[0], p[1]));
+    const faces = THREE.ShapeUtils.triangulateShape(contour, []);
+    const vs = contour.map((p) => sinks.roofs.vert(p.x, yTop, p.y, slab));
+    for (const f of faces) sinks.roofs.tri(vs[f[0]!]!, vs[f[1]!]!, vs[f[2]!]!, 0, 1, 0);
+  } catch {
+    return ((res.why = 'canopy not drawable'), false);
+  }
+  // Up to four posts, at corners that are not on the route.
+  const want = Math.min(4, outer.length);
+  for (let m = 0; m < want; m++) {
+    const [px, pz] = outer[Math.floor((m * outer.length) / want)]!;
+    if (nearestRoute(cl, px, pz).d < 3.5) continue;
+    const g = groundAt(cl, px, pz, near0, near1), w = 0.18;
+    const c: [number, number][] = [[px - w, pz - w], [px + w, pz - w], [px + w, pz + w], [px - w, pz + w]];
+    for (let e = 0; e < 4; e++) {
+      const [ax, az] = c[e]!, [bx, bz] = c[(e + 1) % 4]!;
+      const nx = bz - az, nz = -(bx - ax);
+      const len = Math.hypot(nx, nz) || 1;
+      sinks.walls.quad(sinks.walls.vert(ax, g - 0.1, az, post, 0, 0), sinks.walls.vert(bx, g - 0.1, bz, post, 1, 0), sinks.walls.vert(bx, yTop, bz, post, 1, 1), sinks.walls.vert(ax, yTop, az, post, 0, 1), nx / len, 0, nz / len);
+    }
+  }
+  res.y0 = yTop;
+  res.y1 = yTop;
+  void ref;
+  void gLow;
+  return true;
+}
+
+function buildBuilding(
+  ref: BuildingRef,
+  cl: Centerline,
+  near0: number,
+  near1: number,
   look: LookKind,
   sinks: BuildingSinks,
   kept: { ring: [number, number][] }[],
+  blockReason: (ring: [number, number][]) => string | null,
+  res: { why?: string; y0?: number; y1?: number } = {},
 ): boolean {
   const { set, i, names } = ref;
   const rings = buildingRings(ref);
   const outer = rings[0];
-  if (!outer || outer.length < 3) return false;
-  // Not on the road: a footprint within the road's width of the route is left out.
-  if (!clearOfRoad(cl, near0, near1, outer, roadHalf + 0.8)) return false;
-
+  if (!outer || outer.length < 3) return ((res.why = 'no outline'), false);
   const id = set.id[i]!;
   const flags = set.flags[i]!;
   const kind = set.kind[i]!;
+  // A roof, canopy or structure on a layer above the ground is never a building standing from the ground.
+  if (kind === KIND.roof || flags & BUILDING_FLAG.overhead) {
+    const ok = drawCanopy(ref, cl, near0, near1, outer, sinks, res);
+    if (ok) kept.push({ ring: outer });
+    return ok;
+  }
+  // Not on the road: not on the route line, not over the route, not on a mapped carriageway.
+  const why = blockReason(outer);
+  if (why) return ((res.why = why), false);
+
   const corners = rings.length === 1 ? rectangleCorners(outer) : null;
   const shortSide = rings.length === 1 ? rectangleShortSide(outer) : 0;
   const roof = chooseRoof({ id, kind, roofShape: set.roofShape[i]!, roofLevels: set.roofLevels[i]!, roofHeight: set.roofHeight[i]! }, look, shortSide);
@@ -625,9 +915,11 @@ function buildBuilding(
 
   // The base sits on the lowest ground under the footprint, so nothing floats and nothing is buried.
   let baseY = Infinity;
-  for (const p of outer) baseY = Math.min(baseY, cl.y[distToRoad(cl, near0, near1, p[0], p[1]).i]!);
+  for (const p of outer) baseY = Math.min(baseY, groundAt(cl, p[0], p[1], near0, near1));
   baseY -= 0.2;
   const y0 = baseY + heights.bottom, yTop = baseY + heights.wallTop;
+  res.y0 = y0;
+  res.y1 = yTop;
   const parapet = roof.shape === 'flat' && look === 'tropical' ? PARAPET_M : 0;
 
   const hasShop = (flags & BUILDING_FLAG.shop) !== 0 && heights.bottom === 0;

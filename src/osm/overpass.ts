@@ -54,6 +54,9 @@ export interface OverpassJson {
 
 export class OverpassError extends Error {}
 
+/** The server is rate limiting: some mirrors answer 200 with an HTML "Too Many Requests" page. */
+export class OverpassBusyError extends OverpassError {}
+
 export interface FetchOptions {
   endpoints: readonly string[];
   fetchImpl?: typeof fetch;
@@ -72,7 +75,7 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 /** How long to wait before the next try after a failure, ms. */
 export function backoffMs(status: number | null, attempt: number, retryAfterS: number | null): number {
   if (retryAfterS !== null && retryAfterS > 0) return Math.min(60_000, retryAfterS * 1000);
-  const base = status === 429 ? 4000 : status === 504 || status === 503 ? 3000 : 1500;
+  const base = status === 429 ? 5000 : status === 504 || status === 503 ? 3000 : 1500;
   return Math.min(30_000, base * 2 ** Math.max(0, attempt - 1));
 }
 
@@ -97,10 +100,27 @@ export async function fetchOverpass(query: string, opts: FetchOptions): Promise<
     let status: number | null = null;
     let retryAfter: number | null = null;
     try {
-      const res = await doFetch(`${endpoint}?data=${encodeURIComponent(query)}`, { signal: ctl.signal });
+      // Browsers do not let a page set User-Agent; where one can (Node: tests, scripts) we say who we are.
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      if (typeof process !== 'undefined' && process.versions?.node) headers['User-Agent'] = 'Spinterra (+https://www.spinterra.ca)';
+      const res = await doFetch(`${endpoint}?data=${encodeURIComponent(query)}`, { signal: ctl.signal, headers });
       status = res.status;
       if (res.ok) {
-        const json = (await res.json()) as OverpassJson;
+        // A page that is not JSON (it starts with "<", or says it is HTML) is the server saying it is busy.
+        const body = await res.text();
+        const type = res.headers?.get('content-type') ?? '';
+        if (/html/i.test(type) || body.trimStart().startsWith('<')) {
+          status = 429;
+          const ra200 = Number(res.headers?.get('retry-after'));
+          retryAfter = Number.isFinite(ra200) && ra200 > 0 ? ra200 : null;
+          throw new OverpassBusyError('Map servers busy');
+        }
+        let json: OverpassJson;
+        try {
+          json = JSON.parse(body) as OverpassJson;
+        } catch {
+          throw new OverpassError('not JSON');
+        }
         // A server that ran out of time or memory answers 200 with a remark and a partial result.
         if (json.remark && /error|timed out|out of memory/i.test(json.remark)) throw new OverpassError(json.remark);
         if (!Array.isArray(json.elements)) throw new OverpassError('no elements');
@@ -112,7 +132,8 @@ export async function fetchOverpass(query: string, opts: FetchOptions): Promise<
       last = `HTTP ${res.status}`;
       if (res.status >= 400 && res.status < 500 && res.status !== 429 && res.status !== 408) throw new OverpassError(last);
     } catch (e) {
-      if (e instanceof OverpassError && status !== null && status >= 400 && status < 500 && status !== 429 && status !== 408) throw e;
+      if (e instanceof OverpassBusyError) last = e.message;
+      else if (e instanceof OverpassError && status !== null && status >= 400 && status < 500 && status !== 429 && status !== 408) throw e;
       if (opts.signal?.aborted) throw new OverpassError('cancelled');
       last = e instanceof Error ? e.message : String(e);
     } finally {

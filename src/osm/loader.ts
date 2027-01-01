@@ -101,6 +101,8 @@ export interface OsmStatus {
   buildings: number;
   /** The latest failure, for the Diagnostics log. */
   lastError: string | null;
+  /** The map servers are rate limiting us and the loader is waiting to try again. */
+  busy?: boolean;
 }
 
 export interface LoaderOptions {
@@ -140,6 +142,7 @@ export class OsmLoader {
   private riderD = 0;
   private disposed = false;
   private failed = new Set<number>();
+  private busy = false;
   private permanentlyFailed = new Set<number>();
   private _status: OsmStatus;
   private lastError: string | null = null;
@@ -196,6 +199,7 @@ export class OsmLoader {
       failed: this.permanentlyFailed.size,
       buildings: this.world.buildingCount,
       lastError: this.lastError,
+      busy: this.busy,
     };
     this.listeners.forEach((fn) => fn());
   }
@@ -244,11 +248,13 @@ export class OsmLoader {
       try {
         const result = await this.runner.run(piece);
         if (this.disposed) return;
+        this.busy = false;
         this.world.add(result);
         void this.cache.save(this.key, result);
       } catch (e) {
         if (this.disposed) return;
         this.lastError = `piece ${piece.index}: ${e instanceof Error ? e.message : String(e)}`;
+        this.busy = /busy|429/i.test(this.lastError);
         this.failed.add(piece.index);
       }
       this.update('loading');
@@ -266,9 +272,13 @@ export class OsmLoader {
 /** `?osm=0` shows the old generic scenery, to compare. */
 export const osmEnabled = (search: string): boolean => new URLSearchParams(search).get('osm') !== '0';
 
+/** `?osmdebug=1`: print and outline the map features near the rider, with their ids and heights. Costs nothing when off. */
+export const osmDebugEnabled = (search: string): boolean => new URLSearchParams(search).get('osmdebug') === '1';
+
 /** The line shown in the street view about the map details, or null when there's nothing to say. */
 export function osmNote(s: OsmStatus): string | null {
   if (s.phase === 'unavailable') return 'Map details unavailable';
+  if (s.phase === 'loading' && s.busy) return 'Map servers busy, retrying…';
   if (s.phase === 'loading' && s.total > 0) return `Map details ${s.done}/${s.total}`;
   if (s.phase === 'ready' && s.failed > 0) return `Map details ${s.done}/${s.total}`;
   return null;

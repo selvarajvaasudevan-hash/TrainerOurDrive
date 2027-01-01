@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { useEffect, useRef } from 'react';
 import type { Route } from '@/route/route';
 import type { MapRider } from './RouteMap';
-import { type Centerline, Tracker, buildCenterline, headingY, makeFrame, roadAt, roadOffset, toLonLat } from './streetGeo';
-import { OsmLoader, osmEnabled, osmNote } from '@/osm/loader';
+import { type Centerline, Tracker, buildCenterline, earlierLeg, headingY, makeFrame, roadAt, roadOffset, toLonLat } from './streetGeo';
+import { OsmLoader, osmDebugEnabled, osmEnabled, osmNote } from '@/osm/loader';
 import { driveOverride, regionAt, sideSign } from '@/osm/region';
-import { buildOsmChunk } from './streetOsm';
+import { type OsmDebugRecord, buildOsmChunk } from './streetOsm';
 import { createOsmKit, instancedMesh } from './streetOsmKit';
 import { createShopTexture, createSignTexture } from './streetOsmTextures';
 import { createCyclist, createSky, wheelAngleFor, HORIZON_COLOR, type Cyclist } from './streetRiders';
@@ -49,6 +49,46 @@ interface ChunkEntry {
   osm: boolean;
   buildings: number;
   disposables: { dispose(): void }[];
+  /** Buildings this chunk drew and holds the claim on, and the chunks whose presence changed what it drew. */
+  claimed?: number[];
+  deps?: number[];
+  /** `?osmdebug=1` only: what the chunk drew near the road. */
+  debug?: OsmDebugRecord[];
+}
+
+/** The most the rider may turn per second, rad/s: far more than any real bend, so it only stops a glitch. */
+const MAX_YAW_RATE = 7;
+/** How quickly the rider's heading settles on the road's, s. */
+const YAW_SETTLE_S = 0.05;
+const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** `?osmdebug=1`: building outlines (green drawn, red left out) and a post where a bridge or layered road was drawn. */
+function debugOutlines(records: OsmDebugRecord[], cl: Centerline): THREE.LineSegments | null {
+  const pos: number[] = [], col: number[] = [];
+  const push = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, c: [number, number, number]) => {
+    pos.push(ax, ay, az, bx, by, bz);
+    col.push(...c, ...c);
+  };
+  for (const r of records) {
+    if (r.kind === 'building' && r.outline && r.outline.length > 1) {
+      const c: [number, number, number] = r.built ? [0.1, 0.9, 0.2] : [1, 0.15, 0.15];
+      const y = Number.isFinite(r.y0) ? r.y0 : cl.y[Math.min(cl.n - 1, Math.max(0, Math.round(0)))]!;
+      for (let k = 0; k < r.outline.length; k++) {
+        const a = r.outline[k]!, b = r.outline[(k + 1) % r.outline.length]!;
+        push(a[0], y + 0.3, a[1], b[0], y + 0.3, b[1], c);
+      }
+      push(r.x, y, r.z, r.x, y + 12, r.z, c);
+    } else if (r.kind === 'road') {
+      push(r.x, r.g0, r.z, r.x, r.y1 + 3, r.z, [0.2, 0.5, 1]);
+    }
+  }
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false }));
+  lines.renderOrder = 10;
+  return lines;
 }
 
 function tilesFor(cl: Centerline, frame: ReturnType<typeof makeFrame>, d0: number, d1: number, pad = 135): { z: number; x: number; y: number }[] {
@@ -175,6 +215,9 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
 
     // ---- world chunks ----
     const chunks = new Map<number, ChunkEntry>();
+    // Every building is drawn once, by one chunk, however many legs of the route pass it.
+    const claims = new Map<number, number>();
+    const debugOn = osmDebugEnabled(window.location.search);
     const chunkRange = (k: number): [number, number] => [k * CHUNK_M, (k + 1) * CHUNK_M];
     const chunkTiles = (k: number) => {
       const [a, b] = chunkRange(k);
@@ -196,7 +239,15 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       if (loader && loader.usable(d0, d1)) {
         const mid = Math.min(cl.n - 1, Math.round((d0 + d1) / 2 / cl.step));
         const [lon, lat] = toLonLat(frame, cl.x[mid]!, cl.z[mid]!);
-        const geo = buildOsmChunk({ cl, d0, d1, world: loader.world, look: regionAt(lat, lon).look, drive, seed: k });
+        const debug: OsmDebugRecord[] | undefined = debugOn ? [] : undefined;
+        const geo = buildOsmChunk({ cl, d0, d1, world: loader.world, look: regionAt(lat, lon).look, drive, seed: k, chunk: k, claims, isLive: (o) => chunks.has(o), ...(debug ? { debug } : {}) });
+        if (debug) {
+          const outline = debugOutlines(debug, cl);
+          if (outline) {
+            group.add(outline);
+            disposables.push(outline.geometry, outline.material as THREE.Material);
+          }
+        }
         add(geo.ground, mats.ground, false, true);
         add(geo.walls, mats.walls, true, true);
         add(geo.shopWalls, mats.shop, true, true);
@@ -220,7 +271,14 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
           }
         }
         scene.add(group);
-        chunks.set(k, { group, sig: loader.signature(d0, d1), osm: true, buildings: geo.counts.buildings, disposables });
+        // A chunk that is on another leg of the same road has been drawing this one's road as a side street: redo it.
+        for (let i = Math.max(0, Math.floor(d0 / cl.step)); i <= Math.min(cl.n - 1, Math.ceil(d1 / cl.step)); i += 4) {
+          const j = earlierLeg(cl, i, 40);
+          const other = j < 0 ? -1 : Math.floor((j * cl.step) / CHUNK_M);
+          const o = other >= 0 ? chunks.get(other) : undefined;
+          if (o && other !== k && !o.deps?.includes(k)) o.sig = '\u0000stale';
+        }
+        chunks.set(k, { group, sig: loader.signature(d0, d1), osm: true, buildings: geo.counts.buildings, disposables, claimed: geo.claimed, deps: geo.deps, ...(debug ? { debug } : {}) });
         return;
       }
       const tiles = chunkTiles(k);
@@ -237,12 +295,15 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       scene.add(group);
       chunks.set(k, { group, sig: store.signature(tiles) + '|' + (loader?.signature(d0, d1) ?? ''), osm: false, buildings: geo.counts.buildings, disposables });
     };
-    const dropChunk = (k: number): void => {
+    const dropChunk = (k: number, leaving = false): void => {
       const c = chunks.get(k);
       if (!c) return;
       scene.remove(c.group);
       c.disposables.forEach((d) => d.dispose());
       chunks.delete(k);
+      for (const id of c.claimed ?? []) if (claims.get(id) === k) claims.delete(id);
+      // Chunks that left out a building, or a road, because this one had it: they have to draw it now.
+      if (leaving) for (const o of chunks.values()) if (o.deps?.includes(k)) o.sig = '\u0000stale';
     };
 
     // ---- place signs: GPX landmarks if the file has them, else place names from the map ----
@@ -348,6 +409,19 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     const lookTarget = new THREE.Vector3();
     const proj = new THREE.Vector3();
     let selfWheel = 0, lastD = -1, lastNow = performance.now();
+    let yaw: number | null = null, yawAt = 0, debugAt = 0;
+    /** `?osmdebug=1`: what is near the rider, with OSM ids and heights, in the console. */
+    const printNearby = (d: number, x: number, y: number, z: number): void => {
+      const lines: string[] = [];
+      for (const [k, c] of chunks) {
+        for (const r of c.debug ?? []) {
+          const dist = Math.hypot(r.x - x, r.z - z);
+          if (dist > 45) continue;
+          lines.push(`chunk ${k} ${r.kind} ${r.id} ${r.built ? 'drawn' : 'left out: ' + (r.why ?? '?')} ${r.info} | y ${r.y0.toFixed(1)}..${r.y1.toFixed(1)} over ground ${r.g0.toFixed(1)}..${r.g1.toFixed(1)} | ${dist.toFixed(0)} m away`);
+        }
+      }
+      console.log(`[osmdebug] d=${d.toFixed(0)} rider y=${y.toFixed(2)} chunks=${[...chunks.keys()].join(',')} claims=${claims.size}${lines.length ? '\n  ' + lines.join('\n  ') : ''}`);
+    };
     let raf = 0, firstFrame = true, lastSig = 0, lastInfo = 0;
     let frameMs = 16, slow = 0, quality = 1;
     const dl = (name: string, v: string | number) => el.setAttribute(name, String(v));
@@ -381,7 +455,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         makeChunk(k);
         spent += performance.now() - s;
       }
-      for (const k of [...chunks.keys()]) if (k < Math.floor((d - KEEP_BEHIND_M) / CHUNK_M) || k > Math.floor((d + KEEP_AHEAD_M) / CHUNK_M)) dropChunk(k);
+      for (const k of [...chunks.keys()]) if (k < Math.floor((d - KEEP_BEHIND_M) / CHUNK_M) || k > Math.floor((d + KEEP_AHEAD_M) / CHUNK_M)) dropChunk(k, true);
       if (now - lastSig > 500) {
         lastSig = now;
         // Tiles that arrived since a chunk was built: rebuild it with its buildings.
@@ -399,7 +473,20 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       roadOffset(cl, d, lane.rider, rp);
       const base = roadAt(cl, d, cp);
       self.group.position.set(rp.x, rp.y, rp.z);
-      self.group.rotation.y = headingY(base);
+      // The heading settles on the road's quickly, and can't whip round in a frame.
+      const wantYaw = headingY(base);
+      if (yaw === null || Math.abs(d - yawAt) > 40) yaw = wantYaw;
+      else {
+        const diff = wrapAngle(wantYaw - yaw);
+        const stepYaw = diff * (1 - Math.exp(-dt / YAW_SETTLE_S));
+        yaw = wrapAngle(yaw + Math.max(-MAX_YAW_RATE * dt, Math.min(MAX_YAW_RATE * dt, stepYaw)));
+      }
+      yawAt = d;
+      self.group.rotation.y = yaw;
+      if (debugOn && now - debugAt > 1000) {
+        debugAt = now;
+        printNearby(d, rp.x, rp.y, rp.z);
+      }
       // Gradient over the next/last 15 m, speed from the tracker.
       const grade = (roadAt(cl, Math.min(cl.totalDistance, d + 15), gp).y - roadAt(cl, Math.max(0, d - 15), gq).y) / 30;
       self.group.rotation.x = Math.atan(grade);

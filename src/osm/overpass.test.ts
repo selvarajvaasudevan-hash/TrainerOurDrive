@@ -79,3 +79,43 @@ describe('fetching from overpass', () => {
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+describe('a server that is rate limiting', () => {
+  const busyPage = () => new Response('<html><body><h1>429 Too Many Requests</h1></body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+
+  it('treats a 200 that is a web page as "busy": waits 5, 10, 20 s and moves to the next server', async () => {
+    const urls: string[] = [];
+    const f = vi.fn(async (url: string) => {
+      urls.push(url);
+      return urls.length <= 3 ? busyPage() : ok({ elements: [{ type: 'node', id: 1 }] });
+    });
+    const sleeps: number[] = [];
+    const json = await fetchOverpass('q', { endpoints: EP, fetchImpl: f as unknown as typeof fetch, sleep: async (ms) => void sleeps.push(ms), attempts: 5 });
+    expect(json.elements).toHaveLength(1);
+    expect(sleeps).toEqual([5000, 10_000, 20_000]);
+    expect(urls[0]).toContain('a.example');
+    expect(urls[1]).toContain('b.example');
+  });
+
+  it('notices a page by its first character even when the type is wrong, and honours Retry-After', async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('<!DOCTYPE html>busy', { status: 200, headers: { 'content-type': 'application/json', 'retry-after': '7' } }))
+      .mockResolvedValue(ok());
+    const sleeps: number[] = [];
+    await fetchOverpass('q', { endpoints: EP, fetchImpl: f as unknown as typeof fetch, sleep: async (ms) => void sleeps.push(ms) });
+    expect(sleeps).toEqual([7000]);
+  });
+
+  it('gives up with a "busy" error when every try was a page', async () => {
+    const f = vi.fn(async () => busyPage());
+    await expect(fetchOverpass('q', { endpoints: EP, fetchImpl: f as unknown as typeof fetch, sleep: noSleep, attempts: 3 })).rejects.toThrow(/busy/);
+  });
+
+  it('asks for JSON', async () => {
+    const f = vi.fn().mockResolvedValue(ok());
+    await fetchOverpass('q', { endpoints: EP, fetchImpl: f as unknown as typeof fetch, sleep: noSleep });
+    expect(f.mock.calls[0]![1].headers.Accept).toBe('application/json');
+  });
+});
+

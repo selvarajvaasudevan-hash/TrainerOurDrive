@@ -6,7 +6,7 @@
   "type": "module",
   "description": "Browser-based smart trainer app for group rides with friends. Web Bluetooth (FTMS, Tacx FE-C over BLE, Cycling Power, Heart Rate).",
   "engines": {
-    "node": ">=20"
+    "node": "24.x"
   },
   "scripts": {
     "dev": "vite",
@@ -37,7 +37,7 @@
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
     "@types/leaflet": "^1.9.22",
-    "@types/node": "^22.10.2",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.187.0",

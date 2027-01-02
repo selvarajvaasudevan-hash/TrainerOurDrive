@@ -1,6 +1,6 @@
 /**
  * What the street view looks like depends on where in the world the route is: which side
- * of the road traffic keeps to, and what buildings are made of. Both are worked out from
+ * of the road traffic keeps to, what drives on it, and what buildings are made of. All are worked out from
  * a latitude and longitude, never from a place name written into the code, so every route
  * gets the same treatment wherever it is.
  *
@@ -93,6 +93,51 @@ export function lookAt(lat: number, lon: number): LookKind {
 export function regionAt(lat: number, lon: number): Region {
   return { drive: driveSideAt(lat, lon), look: lookAt(lat, lon) };
 }
+
+// ---- what drives on the roads ----
+
+export const VEHICLE_KINDS = ['motorbike', 'scooter', 'rickshaw', 'hatchback', 'sedan', 'suv', 'van', 'pickup', 'bus', 'truck', 'bicycle'] as const;
+export type VehicleKind = (typeof VEHICLE_KINDS)[number];
+
+export interface TrafficMix {
+  /** How many of each kind, as shares of all. Kinds left out don't occur. They add up to 1. */
+  shares: Partial<Record<VehicleKind, number>>;
+  /** How busy roads are next to the usual for their class. */
+  density: number;
+  /** How fast traffic goes next to the usual for the class of road. */
+  pace: number;
+}
+
+/** To give another region a mix of its own: add it here, and its boxes to TRAFFIC_REGIONS. */
+export const TRAFFIC = {
+  /** Two-wheelers first, then auto-rickshaws and cars. */
+  southAsia: {
+    shares: { motorbike: 0.34, scooter: 0.2, rickshaw: 0.15, hatchback: 0.09, sedan: 0.05, suv: 0.04, bus: 0.04, truck: 0.04, bicycle: 0.05 },
+    density: 1.7,
+    pace: 0.85,
+  },
+  /** Cars of every shape: North America, Europe, and wherever nothing else is said. */
+  cars: {
+    shares: { hatchback: 0.16, sedan: 0.24, suv: 0.23, van: 0.1, pickup: 0.13, bus: 0.03, truck: 0.04, motorbike: 0.01, bicycle: 0.06 },
+    density: 1.3,
+    pace: 1,
+  },
+} as const satisfies Record<string, TrafficMix>;
+export type TrafficKind = keyof typeof TRAFFIC;
+
+const TRAFFIC_REGIONS: readonly (readonly [Box, TrafficKind])[] = [
+  [[5.8, 60.8, 37.1, 97.4], 'southAsia'], // South Asia
+  [[-1.0, 72.5, 7.5, 73.9], 'southAsia'], // the Maldives
+  [[-11.1, 92.2, 23.4, 109.5], 'southAsia'], // mainland South-East Asia, Sumatra, Java
+  [[-11.1, 109.5, 20.9, 127.0], 'southAsia'], // Borneo, Sulawesi, the Philippines
+  [[-11.1, 127.0, 3.0, 141.0], 'southAsia'], // the Moluccas and western New Guinea
+];
+
+export function trafficKindAt(lat: number, lon: number): TrafficKind {
+  const l = wrapLon(lon);
+  return TRAFFIC_REGIONS.find(([b]) => inBox(lat, l, b))?.[1] ?? 'cars';
+}
+export const trafficAt = (lat: number, lon: number): TrafficMix => TRAFFIC[trafficKindAt(lat, lon)];
 
 /** `?drive=left|right`, for a place the table gets wrong; null when absent. */
 export function driveOverride(search: string): DriveSide | null {

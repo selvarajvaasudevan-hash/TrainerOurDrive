@@ -41,16 +41,16 @@ export const BODY = {
   wrist: [0.2, 0.918, -0.408] as Vec,
 };
 
-interface Tint {
+export interface Tint {
   c: readonly [number, number, number];
   /** Takes the rider's own colour; `c` is then only how light it is. */
   own: boolean;
 }
-const paint = (hex: string): Tint => {
+export const paint = (hex: string): Tint => {
   const c = new THREE.Color(hex);
   return { c: [c.r, c.g, c.b], own: false };
 };
-const own = (light: number): Tint => ({ c: [light, light, light], own: true });
+export const own = (light: number): Tint => ({ c: [light, light, light], own: true });
 
 const FRAME = paint('#c3c9d2'), DARK = paint('#22262e'), TYRE = paint('#15171c'), RIM = paint('#4a505b'), METAL = paint('#a9adb5');
 const SKIN = paint('#c98a5e'), SHORTS = paint('#232733'), HEM = paint('#171a22'), SHOE = paint('#f2f2f2'), SOLE = paint('#3a3e47'), SOCK = paint('#dfe2e6'), VENT = paint('#1b1e25');
@@ -77,7 +77,7 @@ interface Ring {
   low?: number;
 }
 
-class Mould {
+export class Mould {
   private readonly pos: number[] = [];
   private readonly nor: number[] = [];
   private readonly col: number[] = [];

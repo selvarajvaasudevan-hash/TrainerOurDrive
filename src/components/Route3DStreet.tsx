@@ -4,7 +4,7 @@ import type { Route } from '@/route/route';
 import type { MapRider } from './RouteMap';
 import { type Centerline, Tracker, buildCenterline, earlierLeg, headingY, makeFrame, roadAt, roadOffset, toLonLat } from './streetGeo';
 import { OsmLoader, osmDebugEnabled, osmNote } from '@/osm/loader';
-import { driveOverride, regionAt, sideSign } from '@/osm/region';
+import { driveOverride, regionAt, sideSign, trafficAt } from '@/osm/region';
 import { type OsmDebugRecord, buildOsmChunk } from './streetOsm';
 import { createOsmKit, instancedMesh } from './streetOsmKit';
 import { createShopTexture, createSignTexture } from './streetOsmTextures';
@@ -12,6 +12,8 @@ import { createCyclist, createSky, wheelAngleFor, HORIZON_COLOR, type Cyclist } 
 import { RiderDrive, createRiderKit, footing } from './streetRiderModel';
 import { cadenceFor, myCadence, riderHabits } from './streetRiderMotion';
 import { createTraffic, lanes } from './streetTraffic';
+import { PLAIN_ROAD, type RoadHere, type RoadStretch, roadStretch, stretchAt } from './streetTrafficFlow';
+import { createStreetTraffic } from './streetVehicles';
 import { type SignSpec, createSign, pickPlaceSigns, placeSign } from './streetSigns';
 import { type RouteWithWaypoints, landmarks } from '@/route/routeWaypoints';
 import { TILE_ZOOM, TileStore, lonLatToTile } from './streetTiles';
@@ -71,6 +73,8 @@ interface ChunkEntry {
   casters?: THREE.Object3D[];
   /** Built without grass, for a quality level that has none. */
   bare?: boolean;
+  /** The route's road as the map has it, sample by sample from `i0`. */
+  road?: RoadStretch;
   /** The colour of its land away from the road. */
   land?: [number, number, number] | null;
   /** `?osmdebug=1` only: what the chunk drew near the road. */
@@ -240,6 +244,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     for (const p of route.points) (latSum += p.lat), (lonSum += p.lon);
     const centre = route.points.length ? { lat: latSum / route.points.length, lon: lonSum / route.points.length } : { lat: 0, lon: 0 };
     const drive = driveOverride(window.location.search) ?? regionAt(centre.lat, centre.lon).drive;
+    const mix = trafficAt(centre.lat, centre.lon);
     const side = sideSign(drive);
     const lane = lanes(drive);
 
@@ -320,7 +325,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       const group = new THREE.Group();
       const disposables: { dispose(): void }[] = [];
       const casters: THREE.Object3D[] = [];
-      const extra: Pick<ChunkEntry, 'at' | 'casters' | 'land' | 'bare'> = fx ? { at: placeOf(k), casters } : {};
+      const extra: Pick<ChunkEntry, 'at' | 'casters' | 'land' | 'bare' | 'road'> = fx ? { at: placeOf(k), casters } : {};
       const add = (g: THREE.BufferGeometry | null, m: THREE.Material, cast: boolean, receive: boolean) => {
         if (!g) return;
         if (fx) {
@@ -350,6 +355,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         const [lon, lat] = toLonLat(frame, cl.x[mid]!, cl.z[mid]!);
         const debug: OsmDebugRecord[] | undefined = debugOn ? [] : undefined;
         const geo = buildOsmChunk({ cl, d0, d1, world: loader.world, look: regionAt(lat, lon).look, drive, seed: k, chunk: k, claims, isLive: (o) => chunks.has(o), ...(fx ? { plants: grassy() ? 'all' as const : 'trees' as const } : {}), ...(debug ? { debug } : {}) });
+        extra.road = roadStretch(geo.road.i0, geo.road.profile);
         if (debug) {
           const outline = debugOutlines(debug, cl);
           if (outline) {
@@ -471,11 +477,17 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     self.group.rotation.order = 'YXZ';
     scene.add(self.group);
     fx?.blobs.under(self.group, 1.1, 2.9);
-    const traffic = createTraffic(scene, cl, Math.round(cl.totalDistance) + 1, live.current.distance, {
-      drive,
-      ...(riders ? { bike: riders.make } : {}),
-      ...(fx ? { lit: true, onAdd: (o: THREE.Object3D, kind: 'car' | 'bike') => fx.blobs.under(o, kind === 'car' ? 2.6 : 1.1, kind === 'car' ? 5.4 : 2.9) } : {}),
-    });
+    /** The road as the map has it, where that has arrived. */
+    const roadAlong = (d: number): RoadHere => {
+      const r = chunks.get(Math.floor(d / CHUNK_M))?.road;
+      return r ? stretchAt(r, d, cl.step) : PLAIN_ROAD;
+    };
+    /** The chunk I was in, and whether the map was there yet. */
+    let was = { k: -1, mapped: false };
+    const seed = Math.round(cl.totalDistance) + 1;
+    // The old look keeps the old traffic: the same few cars and cyclists everywhere.
+    const traffic = fx && riders ? createStreetTraffic(scene, cl, live.current.distance, { seed, drive, mix, road: roadAlong, riders, quality: fx.quality, blobs: fx.blobs }) : null;
+    const oldTraffic = traffic ? null : createTraffic(scene, cl, seed, live.current.distance, { drive });
     // Riding style, smoothed so the rider eases between postures.
     const style = { grade: 0, speed: 0, stand: 0, tuck: 0, mode: 'sit' as 'sit' | 'climb' | 'sprint' | 'descent' };
     const gp = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
@@ -673,7 +685,14 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         self.pedal(selfWheel);
       }
 
-      traffic.update(dt, d);
+      if (traffic && fx) {
+        const k = Math.floor(d / CHUNK_M), mapped = !!chunks.get(k)?.road;
+        // The map has just arrived round me, and with it the streets: the traffic that belongs there comes along.
+        if (mapped && !was.mapped && was.k === k) traffic.flow.fill(d);
+        was = { k, mapped };
+        const near = [...peers.values()].filter((p) => p.last >= 0 && Math.abs(p.last - d) < 400);
+        traffic.update(dt, d, camera.position, fx.quality, near.map((p) => ({ d: p.last, u: p.lane })));
+      } else oldTraffic?.update(dt, d);
       if (now - signCheck > 1000) {
         signCheck = now;
         refreshSigns(d);
@@ -771,7 +790,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         dl('data-street-chunks', chunks.size);
         dl('data-street-buildings', b);
         dl('data-street-riders', peers.size);
-        dl('data-street-traffic', traffic.count);
+        dl('data-street-traffic', (traffic ?? oldTraffic)!.count);
         dl('data-street-signs', [...signs.values()].map((s) => `${s.spec.name}@${Math.round(s.spec.d)}`).join('|'));
         dl('data-street-style', style.mode);
         dl('data-street-quality', fx ? fx.quality : quality);
@@ -795,7 +814,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       osmKit.dispose();
       shopTexture.dispose();
       for (const k of [...chunks.keys()]) dropChunk(k);
-      traffic.dispose();
+      (traffic ?? oldTraffic)!.dispose();
       for (const s of signs.values()) s.sign.dispose();
       signs.clear();
       self.dispose();

@@ -107,6 +107,8 @@ export interface OsmChunkGeometry {
   /** The same trees with a kind and a shape each, and the grass: only when asked for. */
   plants: ChunkPlants | null;
   counts: { buildings: number; trees: number; lamps: number; signals: number; cars: number; roads: number; skipped: number };
+  /** The route's road, sample by sample from `i0` (see Centerline), for the traffic on it. */
+  road: { i0: number; profile: Profile };
   /** Buildings this chunk drew (and now holds the claim on). */
   claimed: number[];
   /** Chunks whose being drawn, or not, changed what this one drew: rebuild when one of them goes. */
@@ -160,13 +162,15 @@ const colorOf = (rgb: number): THREE.Color => {
 
 // ---- the road the rider is on ----
 
-interface Profile {
+export interface Profile {
   half: Float32Array;
   /** Bit 0: sidewalk on the left of the way of travel, bit 1: on the right. */
   sidewalk: Uint8Array;
   bridge: Uint8Array;
   lanes: Uint8Array;
   twoWay: Uint8Array;
+  /** Which way traffic may go: 0 both, 1 only the way the route goes, -1 only against it. */
+  flow: Int8Array;
   cls: Uint8Array;
   /** The mapped way matched to each sample, 0 for none. */
   way: Float64Array;
@@ -214,6 +218,15 @@ function nearOnWay(set: LineRef['set'], i: number, px: number, pz: number): { d:
   return { d: best, dx, dz };
 }
 
+/** How much further off the other half of a divided road may be and still be taken for the one ridden on, m. */
+const OTHER_HALF_M = 12;
+/** 1 for a one-way road that runs the way of the route, -1 for one against it, 0 for a two-way road. */
+function onewayAlong({ set, i }: LineRef, dot: number): -1 | 0 | 1 {
+  const flags = set.flags[i]!;
+  if (!(flags & (LINE_FLAG.oneway | LINE_FLAG.reverseOneway))) return 0;
+  return dot >= 0 === !(flags & LINE_FLAG.reverseOneway) ? 1 : -1;
+}
+
 /** What the road is like under each sample, from the way in the map that the route follows. */
 export function roadProfile(cl: Centerline, i0: number, i1: number, roads: LineRef[], urban: boolean): Profile {
   const n = i1 - i0 + 1;
@@ -223,6 +236,7 @@ export function roadProfile(cl: Centerline, i0: number, i1: number, roads: LineR
     bridge: new Uint8Array(n),
     lanes: new Uint8Array(n),
     twoWay: new Uint8Array(n),
+    flow: new Int8Array(n),
     cls: new Uint8Array(n),
     way: new Float64Array(n),
   };
@@ -235,13 +249,14 @@ export function roadProfile(cl: Centerline, i0: number, i1: number, roads: LineR
     const i = i0 + k;
     const px = cl.x[i]!, pz = cl.z[i]!;
     let best: { c: Candidate; dot: number } | null = null;
-    let bestScore = Infinity;
+    let bestScore = Infinity, withScore = Infinity;
     for (const c of cands) {
       if (px < c.minX - 20 || px > c.maxX + 20 || pz < c.minZ - 20 || pz > c.maxZ + 20) continue;
       const near = nearOnWay(c.ref.set, c.ref.i, px, pz);
       if (near.d > 18) continue;
       const dot = near.dx * cl.tx[i]! + near.dz * cl.tz[i]!;
       const score = near.d + (1 - Math.abs(dot)) * 12;
+      if (onewayAlong(c.ref, dot) === 1) withScore = Math.min(withScore, score);
       if (score < bestScore) {
         bestScore = score;
         best = { c, dot };
@@ -266,6 +281,9 @@ export function roadProfile(cl: Centerline, i0: number, i1: number, roads: LineR
     p.way[k] = set.id[r]!;
     p.lanes[k] = lanes > 0 ? lanes : w >= 5.4 ? 2 : 1;
     p.twoWay[k] = flags & LINE_FLAG.oneway ? 0 : 1;
+    // Nobody rides up the wrong half of a divided road: when the other half is near, the track is just a few metres off.
+    const flow = onewayAlong(best.c.ref, best.dot);
+    p.flow[k] = flow < 0 && withScore < bestScore + OTHER_HALF_M ? 1 : flow;
     p.bridge[k] = flags & LINE_FLAG.bridge && set.layer[r]! >= 0 ? 1 : 0;
     // Left and right as the way says them; swap when the route runs against the way.
     const wl = flags & LINE_FLAG.sidewalkLeft ? 1 : 0, wr = flags & LINE_FLAG.sidewalkRight ? 1 : 0;
@@ -901,6 +919,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     cars: cars.count ? cars.batch() : emptyBatch(),
     plants,
     counts,
+    road: { i0, profile: prof },
     claimed,
     deps: [...deps],
   };

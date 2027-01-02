@@ -193,6 +193,22 @@ describe('shapes', () => {
       for (const v of [...plain.array, ...fine.array]) expect(Number.isFinite(v)).toBe(true);
     }
   });
+  it('give the palmyra palm a round head of leaves for no more triangles than its first, spiky one', () => {
+    for (const fine of [true, false]) {
+      const g = createTreeShape(SPECIES.palmyra, fine), p = g.getAttribute('position'), uv = g.getAttribute('uv');
+      const reach = Array.from({ length: 8 }, () => 0);
+      let leaves = 0;
+      for (let i = 0; i < p.count; i++) {
+        if (uv.getY(i) === 1) continue;
+        leaves++;
+        const k = Math.floor(((Math.atan2(p.getZ(i), p.getX(i)) + Math.PI) / (2 * Math.PI)) * 8) % 8;
+        reach[k] = Math.max(reach[k]!, Math.hypot(p.getX(i), p.getZ(i)));
+      }
+      expect(leaves / 3).toBeLessThanOrEqual(fine ? 312 : 26);
+      // About as wide whichever way one looks.
+      expect(Math.min(...reach) / Math.max(...reach)).toBeGreaterThan(0.75);
+    }
+  });
   it('have leaves that are plainly green, never grey or purple, in every shade', () => {
     const tint = leafColors(Float32Array.from(new THREE.Color().setHSL(0.27, 0.5, 0.5).toArray()));
     for (const s of all) for (const fine of [true, false]) {

@@ -255,30 +255,38 @@ function coconut(s: Shape, fine: boolean): void {
   }
 }
 
-/** A palmyra palm: a straight, stout trunk and a round head of stiff leaves like open fans. */
+/** A palmyra palm: a straight, stout trunk and a round head of broad leaves, each an open fan that droops at its edge. */
 function palmyra(s: Shape, fine: boolean): void {
   const top = 7.4;
-  s.limb(fine ? [[0, 0, 0, 0.28], [0, 0.7, 0, 0.18], [0.05, 4, 0, 0.15], [0, top + 0.45, 0, 0.13]] : [[0, 0, 0, 0.23], [0, top + 0.3, 0, 0.13]], fine ? 7 : 3, '#85745f', (y) => 0.25 * (y / top) ** 2);
-  const many = fine ? 26 : 13;
-  for (let f = 0; f < many; f++) {
-    const up = 1 - (1.62 * (f + 0.5)) / many, flat = Math.sqrt(1 - up * up), a = f * 2.39996;
-    const d: V = [Math.cos(a) * flat, up, Math.sin(a) * flat], side: V = [-Math.sin(a), 0, Math.cos(a)];
-    const over: V = [d[1] * side[2] - d[2] * side[1], d[2] * side[0] - d[0] * side[2], d[0] * side[1] - d[1] * side[0]];
-    const from: V = [d[0] * 0.18, top + 0.12 + d[1] * 0.18, d[2] * 0.18], light = 0.66 + 0.4 * (up * 0.5 + 0.5), blades = fine ? 6 : 2, wide = fine ? 2.1 : 1.7;
-    const edge = (t: number, r: number): V => {
-      const e = (t - 0.5) * wide, c = Math.cos(e) * r, w = Math.sin(e) * r, sag = -0.1 * r;
-      return [from[0] + d[0] * c + side[0] * w, from[1] + d[1] * c + side[1] * w + sag + Math.abs(over[1]) * 0.05, from[2] + d[2] * c + side[2] * w];
-    };
-    for (let b = 0; b < blades; b++) {
-      // Pointed blades that meet lower down: the fan is cut in from its edge.
-      const n: V = [d[0] * 0.7, 0.75, d[2] * 0.7];
-      s.point(from, n, light * 0.8, 0.3);
-      s.point(edge(b / blades, 1.05), n, light * 0.95, 0.5);
-      s.point(edge((b + 0.5) / blades, 1.6), n, light * 1.1, 0.7);
-      if (!fine) continue;
-      s.point(from, n, light * 0.8, 0.3);
-      s.point(edge((b + 0.5) / blades, 1.6), n, light * 1.1, 0.7);
-      s.point(edge((b + 1) / blades, 1.05), n, light * 0.95, 0.5);
+  s.limb(fine ? [[0, 0, 0, 0.28], [0, 0.7, 0, 0.18], [0.05, 4, 0, 0.15], [0, top + 0.32, 0, 0.13]] : [[0, 0, 0, 0.23], [0, top + 0.32, 0, 0.13]], fine ? 7 : 3, '#85745f', (y) => 0.25 * (y / top) ** 2);
+  // In rings, so that the head is round from every side: how many leaves, how far up they point, how long their stalks are.
+  // 17 leaves of 18 triangles near by, 8 of 3 from afar.
+  const rings = fine ? [[4, 0.88, 0.42], [7, 0.36, 0.5], [6, -0.3, 0.6]] as const : [[3, 0.84, 0.15], [5, -0.05, 0.2]] as const, folds = fine ? 6 : 3, spread = fine ? 3.9 : 3;
+  const leaves = rings.flatMap(([many, up, stalk], ring) => Array.from({ length: many }, (_, k) => ({ up, stalk, a: ((k + 0.3 * wobble(k + ring * 11)) / many) * TAU + ring * 0.7 })));
+  for (const [f, { up: aim, stalk, a }] of leaves.entries()) {
+    const up = aim + 0.16 * (wobble(f + 60) - 0.5), flat = Math.sqrt(1 - up * up), ca = Math.cos(a), sa = Math.sin(a);
+    // Hung forward from where its stalk points, least at the top, and rolled a little, so that its face shows.
+    const hang = 0.5 - 0.3 * Math.max(0, up), along = Math.cos(hang), fall = Math.sin(hang), roll = (wobble(f + 70) - 0.5) * 1.1, cr = Math.cos(roll), sr = Math.sin(roll);
+    const d: V = [ca * flat, up, sa * flat], out: V = [up * ca, -flat, up * sa], across: V = [-sa, 0, ca];
+    const ahead = d.map((v, i) => v * along + out[i]! * fall), low = out.map((v, i) => v * along - d[i]! * fall);
+    const side = across.map((v, i) => v * cr + low[i]! * sr), under = low.map((v, i) => v * cr - across[i]! * sr);
+    const light = (0.74 + 0.34 * (up * 0.5 + 0.5)) * (0.8 + 0.4 * wobble(f + 90)), size = (fine ? 1 : 1.2) * (0.93 + 0.14 * wobble(f + 80));
+    for (let k = 0; k < folds; k++) {
+      // Each fold of the fan is lit as one piece, in turn lighter and darker, like a pleat.
+      const pleat = light * (k % 2 ? 0.8 : 1.08);
+      const at = (edge: number, r: number, bright: number): void => {
+        const e = ((k + edge) / folds - 0.5) * spread, c = Math.cos(e) * r * size, w = Math.sin(e) * r * size, sag = 0.3 * size * r * r;
+        const q = [0, 1, 2].map((i) => d[i]! * stalk + ahead[i]! * c + side[i]! * w + under[i]! * sag) as unknown as V;
+        s.point([q[0], top + 0.12 + q[1], q[2]], [q[0] * 0.6 - under[0]! * 0.3, 0.75 + q[1] * 0.3, q[2] * 0.6 - under[2]! * 0.3], pleat * bright, 0.3 + 0.4 * r);
+      };
+      if (!fine) {
+        at(0, 0, 0.6), at(0, 1, 1.15), at(1, 1, 1.15);
+        continue;
+      }
+      // Bent half way out: that is the droop.
+      at(0, 0, 0.5), at(0, 0.55, 0.88), at(1, 0.55, 0.88);
+      at(0, 0.55, 0.88), at(0, 1, 1.25), at(1, 1, 1.25);
+      at(0, 0.55, 0.88), at(1, 1, 1.25), at(1, 0.55, 0.88);
     }
   }
 }

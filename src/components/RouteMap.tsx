@@ -8,6 +8,8 @@ export interface MapRider {
   name: string;
   distance: number;
   stale: boolean;
+  /** W, where known: at 0 they are coasting. */
+  power?: number;
 }
 
 interface Props {

@@ -3,6 +3,8 @@ import { type Centerline, type RoadPoint, headingY, roadAt, roadOffset } from '.
 import type { DriveSide } from '@/osm/region';
 import { sideSign } from '@/osm/region';
 import { type Cyclist, createCyclist, wheelAngleFor } from './streetRiders';
+import { RiderDrive, footing } from './streetRiderModel';
+import { cadenceFor, riderHabits } from './streetRiderMotion';
 
 /**
  * Background traffic for the street view: cars and cyclists coming towards you, and
@@ -12,6 +14,10 @@ import { type Cyclist, createCyclist, wheelAngleFor } from './streetRiders';
 
 const CAR_COLORS = ['#d94f4f', '#e8e4da', '#3f6fb5', '#2f3a48', '#e2b43a', '#5a9e6f', '#8a8f99', '#c46a2c'];
 const BIKE_COLORS = ['#2563eb', '#16a34a', '#9333ea', '#dc2626', '#ca8a04', '#0891b2', '#db2777'];
+
+const BIKE_SCALE = 1.5;
+/** The furthest from the middle the new cyclists ride, m: a pedal then stays clear of the kerb of the narrowest road (3 m). */
+const BIKE_MAX_LATERAL = 2.7;
 
 // Lanes, metres right (+) or left (-) of the road centre, for right-hand traffic. The rider uses +1.5.
 // Where traffic keeps left they are mirrored: see TrafficOptions.drive.
@@ -79,6 +85,9 @@ interface Agent {
   lateral: number;
   object: THREE.Object3D;
   cyclist?: Cyclist;
+  /** Moves a cyclist of the new kind, and a cadence of their own. */
+  drive?: RiderDrive;
+  vary: number;
   wheel: number;
 }
 
@@ -98,6 +107,8 @@ export interface TrafficOptions {
   drive?: DriveSide;
   /** Lamps lit by the scene. */
   lit?: boolean;
+  /** Makes the cyclists, at this scale. The old, plain ones unless given. */
+  bike?: (hex: string, scale: number) => Cyclist;
   /** Called with each car and cyclist made. */
   onAdd?: (object: THREE.Object3D, kind: 'car' | 'bike') => void;
 }
@@ -110,7 +121,7 @@ export interface Traffic {
 }
 
 export function createTraffic(scene: THREE.Scene, cl: Centerline, seed: number, riderD0: number, opts: TrafficOptions = {}): Traffic {
-  const { cars = 4, oncomingBikes = 3, passingBikes = 3, spawnAhead = [220, 900], drive = 'right', lit = false, onAdd } = opts;
+  const { cars = 4, oncomingBikes = 3, passingBikes = 3, spawnAhead = [220, 900], drive = 'right', lit = false, bike, onAdd } = opts;
   let s = (seed * 2654435761) % 2147483647 || 1;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const between = (a: number, b: number) => a + rnd() * (b - a);
@@ -125,10 +136,11 @@ export function createTraffic(scene: THREE.Scene, cl: Centerline, seed: number, 
       lateral = lanes(drive).oncomingCar;
       speed = between(11, 17);
     } else {
-      cyclist = createCyclist(BIKE_COLORS[Math.floor(rnd() * BIKE_COLORS.length)]!, 1.5);
+      cyclist = (bike ?? createCyclist)(BIKE_COLORS[Math.floor(rnd() * BIKE_COLORS.length)]!, BIKE_SCALE);
       cyclists.push(cyclist);
       object = cyclist.group;
       lateral = dir < 0 ? lanes(drive).oncomingBike : lanes(drive).sameBike;
+      if (bike) lateral = Math.sign(lateral) * Math.min(Math.abs(lateral), BIKE_MAX_LATERAL);
       speed = between(5, 9);
     }
     object.rotation.order = 'YXZ';
@@ -136,7 +148,8 @@ export function createTraffic(scene: THREE.Scene, cl: Centerline, seed: number, 
     onAdd?.(object, kind);
     // Same-direction cyclists start on both sides of the rider so some pass and some get passed.
     const d = dir > 0 ? riderD0 + between(-60, 160) : riderD0 + between(spawnAhead[0], spawnAhead[1]);
-    agents.push({ kind, dir, d, speed, lateral, object, cyclist, wheel: 0 });
+    const habits = riderHabits(`traffic ${agents.length}`);
+    agents.push({ kind, dir, d, speed, lateral, object, cyclist, wheel: 0, vary: habits.vary, ...(bike && cyclist ? { drive: new RiderDrive(cyclist, habits.phase) } : {}) });
   };
   for (let i = 0; i < cars; i++) add('car', -1);
   for (let i = 0; i < oncomingBikes; i++) add('bike', -1);
@@ -162,6 +175,14 @@ export function createTraffic(scene: THREE.Scene, cl: Centerline, seed: number, 
         if (!onRoute) continue;
         roadOffset(cl, a.d, a.lateral, p);
         roadAt(cl, a.d, q);
+        if (a.drive) {
+          const f = footing(cl, a.d, a.lateral, a.dir, BIKE_SCALE);
+          a.object.position.set(p.x, f.y, p.z);
+          a.object.rotation.y = headingY(q) + (a.dir < 0 ? Math.PI : 0);
+          a.object.rotation.x = f.pitch;
+          a.drive.step({ dt, metres: a.speed * dt, speed: a.speed, rpm: cadenceFor(a.speed, f.grade, a.vary), grade: f.grade, turn: f.turn });
+          continue;
+        }
         const pitch = Math.atan2((roadAt(cl, a.d + 2, hi).y - roadAt(cl, Math.max(0, a.d - 2), lo).y) * a.dir, 4);
         a.object.position.set(p.x, p.y, p.z);
         a.object.rotation.y = headingY(q) + (a.dir < 0 ? Math.PI : 0);

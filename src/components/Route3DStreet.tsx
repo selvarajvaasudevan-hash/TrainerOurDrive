@@ -9,6 +9,8 @@ import { type OsmDebugRecord, buildOsmChunk } from './streetOsm';
 import { createOsmKit, instancedMesh } from './streetOsmKit';
 import { createShopTexture, createSignTexture } from './streetOsmTextures';
 import { createCyclist, createSky, wheelAngleFor, HORIZON_COLOR, type Cyclist } from './streetRiders';
+import { RiderDrive, createRiderKit, footing } from './streetRiderModel';
+import { cadenceFor, myCadence, riderHabits } from './streetRiderMotion';
 import { createTraffic, lanes } from './streetTraffic';
 import { type SignSpec, createSign, pickPlaceSigns, placeSign } from './streetSigns';
 import { type RouteWithWaypoints, landmarks } from '@/route/routeWaypoints';
@@ -18,6 +20,8 @@ import { SELF_COLOR, riderColor } from './riderColors';
 import { OLD_LOOK, QUALITY, QualityGovernor, Throttled, effectiveLook, hazeFor, lookEnabled, startingQuality } from './streetAtmosphere';
 import { SHOP_GLASS, WINDOW_GLASS, createStreetLook, greenGrass, meanColor, shadeCrowns, shadeWallBases, varyColors } from './streetLook';
 import { useStreetSettings } from './streetSettings';
+import { STALE_AFTER_MS } from '@/config';
+import { useLive } from '@/store/live';
 
 export interface Route3DStreetProps {
   route: Route;
@@ -39,6 +43,9 @@ const KEEP_BEHIND_M = 420;
 const KEEP_AHEAD_M = 950;
 const LABEL_RANGE_M = 90;
 const BUILD_BUDGET_MS = 12;
+const RIDER_SCALE = 1.5;
+/** Power, W, at which a rider visibly works as hard as they can. */
+const FULL_EFFORT_W = 350;
 /** The look changes at most this often, however fast somebody clicks: the sky's light is worked out again each time. */
 const LOOK_GAP_MS = 350;
 /** ...and the scenery, which is built again. */
@@ -457,12 +464,16 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     };
 
     // ---- riders ----
-    const self: Cyclist = createCyclist(SELF_COLOR, 1.5);
+    // The old look keeps the old, plain cyclists.
+    const riders = fx ? createRiderKit() : null;
+    const self: Cyclist = riders ? riders.make(SELF_COLOR, RIDER_SCALE, true) : createCyclist(SELF_COLOR, RIDER_SCALE);
+    const selfDrive = riders ? new RiderDrive(self) : null;
     self.group.rotation.order = 'YXZ';
     scene.add(self.group);
     fx?.blobs.under(self.group, 1.1, 2.9);
     const traffic = createTraffic(scene, cl, Math.round(cl.totalDistance) + 1, live.current.distance, {
       drive,
+      ...(riders ? { bike: riders.make } : {}),
       ...(fx ? { lit: true, onAdd: (o: THREE.Object3D, kind: 'car' | 'bike') => fx.blobs.under(o, kind === 'car' ? 2.6 : 1.1, kind === 'car' ? 5.4 : 2.9) } : {}),
     });
     // Riding style, smoothed so the rider eases between postures.
@@ -471,6 +482,9 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
     const gq = { x: 0, y: 0, z: 0, tx: 0, tz: -1 };
     interface Peer {
       cyclist: Cyclist;
+      drive: RiderDrive | null;
+      /** A cadence of their own, rpm more or less than usual. */
+      vary: number;
       label: HTMLDivElement;
       lane: number;
       color: string;
@@ -492,7 +506,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
           peers.delete(r.id);
         }
         if (!p) {
-          const cyclist = createCyclist(color, 1.5);
+          const cyclist = riders ? riders.make(color, RIDER_SCALE) : createCyclist(color, RIDER_SCALE), habits = riderHabits(r.id);
           scene.add(cyclist.group);
           fx?.blobs.under(cyclist.group, 1.1, 2.9);
           const label = document.createElement('div');
@@ -500,7 +514,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
           label.style.cssText = 'position:absolute;left:0;top:0;white-space:nowrap;font:700 15px/1 "Barlow Condensed","Arial Narrow",Arial,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#fff;text-shadow:0 0 3px #000,0 1px 4px #000,0 0 8px rgba(0,0,0,.6);display:none;will-change:transform';
           labelLayer.appendChild(label);
           const lane = (0.5 + (hashString(r.id + 'lane') % 100) / 100 * 2.2) * side;
-          p = { cyclist, label, lane, color, wheel: 0, last: -1 };
+          p = { cyclist, drive: riders ? new RiderDrive(cyclist, habits.phase) : null, vary: habits.vary, label, lane, color, wheel: 0, last: -1 };
           peers.set(r.id, p);
         }
         p.label.textContent = r.name;
@@ -627,8 +641,10 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         printNearby(d, rp.x, rp.y, rp.z);
       }
       // Gradient over the next/last 15 m, speed from the tracker.
+      const under = selfDrive ? footing(cl, d, lane.rider, 1, RIDER_SCALE) : null;
+      if (under) self.group.position.y = under.y;
       const grade = (roadAt(cl, Math.min(cl.totalDistance, d + 15), gp).y - roadAt(cl, Math.max(0, d - 15), gq).y) / 30;
-      self.group.rotation.x = Math.atan(grade);
+      self.group.rotation.x = under ? under.pitch : Math.atan(grade);
       style.grade += (grade - style.grade) * (1 - Math.exp(-dt / 0.8));
       style.speed += ((isRiding ? tracker.speed() : 0) - style.speed) * (1 - Math.exp(-dt / 1.5));
       const v = style.speed;
@@ -645,10 +661,17 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       const k = 1 - Math.exp(-dt / 0.35);
       style.stand += (wantStand - style.stand) * k;
       style.tuck += (wantTuck - style.tuck) * k;
-      self.setPose(style.stand, style.tuck);
-      selfWheel += lastD < 0 ? 0 : wheelAngleFor(Math.max(0, d - lastD));
+      const went = lastD < 0 ? 0 : Math.max(0, d - lastD);
       lastD = d;
-      self.pedal(selfWheel);
+      if (selfDrive && under) {
+        const { cadence, power, power3s } = useLive.getState();
+        const rpm = myCadence({ riding: isRiding, speed: v, grade: under.grade, cadence, power, now: Date.now(), staleMs: STALE_AFTER_MS });
+        selfDrive.step({ dt, metres: went, speed: v, rpm, grade: under.grade, turn: under.turn, effort: (power3s?.value ?? 150) / FULL_EFFORT_W, tuck: style.mode === 'descent' ? 1 : style.mode === 'sprint' ? 0.5 : 0 });
+      } else {
+        self.setPose(style.stand, style.tuck);
+        selfWheel += wheelAngleFor(went);
+        self.pedal(selfWheel);
+      }
 
       traffic.update(dt, d);
       if (now - signCheck > 1000) {
@@ -657,7 +680,9 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       }
 
       // Others.
-      for (const [id, p] of peers) {
+      for (const r of peerList) {
+        const id = r.id, p = peers.get(id);
+        if (!p) continue;
         const t = otherTrackers.current.get(id);
         if (!t) continue;
         const pd = Math.min(cl.totalDistance, Math.max(0, t.at(now)));
@@ -666,9 +691,18 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         p.cyclist.group.position.set(q.x, q.y, q.z);
         p.cyclist.group.rotation.order = 'YXZ';
         p.cyclist.group.rotation.y = headingY(dir);
-        p.wheel += p.last < 0 ? 0 : wheelAngleFor(Math.max(0, pd - p.last));
+        const rolled = p.last < 0 ? 0 : Math.max(0, pd - p.last);
         p.last = pd;
-        p.cyclist.pedal(p.wheel);
+        if (p.drive) {
+          const f = footing(cl, pd, p.lane, 1, RIDER_SCALE), speed = t.speed();
+          p.cyclist.group.position.y = f.y;
+          p.cyclist.group.rotation.x = f.pitch;
+          // Nobody sends their cadence: it comes from how fast they go, and stops when they push no watts.
+          p.drive.step({ dt, metres: rolled, speed, rpm: r.power === 0 ? 0 : cadenceFor(speed, f.grade, p.vary), grade: f.grade, turn: f.turn, effort: (r.power ?? 150) / FULL_EFFORT_W });
+        } else {
+          p.wheel += wheelAngleFor(rolled);
+          p.cyclist.pedal(p.wheel);
+        }
         // Label above the head, only when it is ahead and close enough to read.
         proj.set(q.x, q.y + 2.7, q.z);
         const dist = proj.distanceTo(camera.position);
@@ -691,6 +725,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       else look.lerp(lookTarget, 1 - Math.exp(-dt / 0.18));
       camera.lookAt(look);
       firstFrame = false;
+      if (fx) riders?.update(camera.position, fx.quality);
 
       // Light and sky follow me so the shadows stay sharp where it matters.
       if (fx) {
@@ -766,6 +801,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       self.dispose();
       peers.forEach((p) => p.cyclist.dispose());
       peers.clear();
+      riders?.dispose();
       unsubscribe();
       useStreetSettings.getState().setAutoNow(null);
       fx?.dispose();

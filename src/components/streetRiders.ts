@@ -31,10 +31,15 @@ class Segment {
 
 export interface Cyclist {
   group: THREE.Group;
-  /** Turn the wheels and cranks for a wheel angle in radians. */
-  pedal(wheelAngle: number): void;
+  /**
+   * Turn the wheels and cranks for a wheel angle in radians. The cyclists of streetRiderModel.ts take the
+   * angle of their cranks, and how hard they push (0 to 1), by themselves; these gear them to the wheel.
+   */
+  pedal(wheelAngle: number, crankAngle?: number, effort?: number): void;
   /** stand: 0 seated .. 1 out of the saddle; tuck: 0 upright .. 1 low over the bars. Takes effect on the next pedal(). */
   setPose(stand: number, tuck: number): void;
+  /** Lean into a bend (positive to the left) and turn the bars, rad. Only the cyclists of streetRiderModel.ts do. */
+  bank?(lean: number, steer: number): void;
   dispose(): void;
 }
 

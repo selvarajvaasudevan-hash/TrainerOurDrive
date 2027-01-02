@@ -58,6 +58,42 @@ describe('legs and arms', () => {
   });
 });
 
+describe('the shorts', () => {
+  /** Does a ray from `from` to `to` meet the outside of one of these triangles on the way? */
+  const covered = (from: THREE.Vector3, to: THREE.Vector3, tris: THREE.Triangle[]): boolean => {
+    const ray = new THREE.Ray(from, to.clone().sub(from).normalize()), far = from.distanceTo(to), at = new THREE.Vector3();
+    return tris.some((t) => ray.intersectTriangle(t.a, t.b, t.c, true, at) !== null && at.distanceTo(from) < far);
+  };
+  it('hide the hip joint and the first third of the thigh from every side, at every angle of the cranks', () => {
+    const kit = createRiderKit();
+    const sides = Array.from({ length: 24 }, (_, k) => {
+      const y = 1 - (2 * (k + 0.5)) / 24, a = k * 2.39996, r = Math.sqrt(1 - y * y);
+      return new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+    });
+    for (const detail of [0, 1, 2] as const) {
+      const c = kit.make(SELF_COLOR, 1, detail === 0);
+      if (detail === 2) kit.update(new THREE.Vector3(0, 0, 500), 'high');
+      expect(c.detail).toBe(detail);
+      const index = c.mesh.geometry.index!, bones = c.mesh.geometry.getAttribute('skinIndex');
+      for (const [stand, tuck] of [[0, 0], [1, 0], [0, 1]] as const) for (let k = 0; k < 8; k++) {
+        c.setPose(stand, tuck);
+        c.pedal(0, (k / 8) * TURN, 1);
+        const p = corners(c);
+        for (const i of [0, 1] as const) {
+          const mine: number[] = [BONE.hips, i ? BONE.thighR : BONE.thighL], tris: THREE.Triangle[] = [];
+          for (let t = 0; t < index.count; t += 3) if (mine.includes(bones.getX(index.getX(t)))) tris.push(new THREE.Triangle(p[index.getX(t)], p[index.getX(t + 1)], p[index.getX(t + 2)]));
+          const hip = new THREE.Vector3(...c.joints.hip[i]), knee = new THREE.Vector3(...c.joints.knee[i]);
+          for (const along of [0, 0.15, 0.33]) {
+            const to = hip.clone().lerp(knee, along);
+            for (const s of sides) expect(covered(to.clone().addScaledVector(s, 3), to, tris), `detail ${detail} stand ${stand} tuck ${tuck} crank ${k * 45}° leg ${i} ${along} of the thigh`).toBe(true);
+          }
+        }
+      }
+    }
+    kit.dispose();
+  });
+});
+
 describe('pedalling', () => {
   it('stops at cadence 0, and the wheels go on', () => {
     const kit = createRiderKit(), c = kit.make(SELF_COLOR, 1.5, true), drive = new RiderDrive(c, 1);

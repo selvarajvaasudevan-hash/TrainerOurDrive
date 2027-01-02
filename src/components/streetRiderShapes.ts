@@ -234,7 +234,7 @@ function bike(m: Mould, fine: boolean): void {
 
   // Chainring, cranks, a sprocket behind, and the two runs of the chain between them.
   const ring = 0.088, cog = 0.038, x = 0.046;
-  m.disc([x, bb[1], bb[2]], ring, 0.004, fine ? 16 : 7, fine ? RIM : DARK, B.crank);
+  m.disc([x, bb[1], bb[2]], ring, 0.004, fine ? 14 : 6, fine ? RIM : DARK, B.crank);
   if (fine) {
     m.disc([x, rear[1], rear[2]], cog, 0.008, 8, METAL, B.wheelR);
     for (const s of [1, -1]) m.tube([[x, bb[1] + s * ring, bb[2], 0.006], [x, rear[1] + s * cog, rear[2], 0.006]], 3, TYRE, B.bike);
@@ -249,7 +249,7 @@ function rider(m: Mould, fine: boolean): void {
   const h = B.hips, c = B.chest, mid: Hold = [h, c, 0.5];
   const body: [number, number, number, number, Hold][] = fine
     ? [[-0.085, 0, 0, 0.01, h], [-0.07, 0.1, 0.07, 0.015, h], [-0.01, 0.158, 0.115, 0.012, h], [0.075, 0.155, 0.112, 0.004, h], [0.1, 0.152, 0.11, 0, h], [0.19, 0.147, 0.106, 0, mid], [0.215, 0.149, 0.107, 0, mid], [0.33, 0.172, 0.115, 0, c], [0.425, 0.178, 0.105, 0.008, c], [0.475, 0.13, 0.08, 0.012, c], [0.5, 0.07, 0.06, 0.006, c], [0.52, 0.052, 0.05, 0, c]]
-    : [[-0.08, 0.06, 0.05, 0.01, h], [-0.01, 0.158, 0.115, 0.012, h], [0.085, 0.153, 0.112, 0.004, h], [0.2, 0.147, 0.106, 0, mid], [0.36, 0.175, 0.115, 0, c], [0.44, 0.165, 0.1, 0.008, c], [0.51, 0.055, 0.052, 0, c]];
+    : [[-0.09, 0, 0, 0.01, h], [-0.01, 0.158, 0.115, 0.012, h], [0.085, 0.153, 0.112, 0.004, h], [0.2, 0.147, 0.106, 0, mid], [0.36, 0.175, 0.115, 0, c], [0.44, 0.165, 0.1, 0.008, c], [0.51, 0.055, 0.052, 0, c]];
   const sides = fine ? 14 : 8, hem = fine ? 3 : 2, pocket = fine ? [4, 5] : [2, 2], collar = body.length - 2;
   const back = (j: number) => Math.sin(((j + 0.5) / sides) * Math.PI * 2);
   m.stack(body, sides, (k, j) => {
@@ -282,11 +282,11 @@ function rider(m: Mould, fine: boolean): void {
   for (const s of [-1, 1]) {
     const L = s < 0, thigh = L ? B.thighL : B.thighR, shin = L ? B.shinL : B.shinR, up = L ? B.upperL : B.upperR, low = L ? B.lowerL : B.lowerR, foot = L ? B.footL : B.footR;
     const knee: Hold = [thigh, shin, 0.5], elbow: Hold = [up, low, 0.5];
-    // Legs: shorts to above the knee, a fuller calf behind, socks.
+    // Legs: a round top about the hip joint, so that it fills the shorts however the leg turns; shorts to above the knee, a fuller calf behind, socks.
     m.stack(fine
-      ? [[0.05, 0.07, 0.085, 0.01, thigh], [-0.06, 0.083, 0.095, 0.005, thigh], [-0.17, 0.076, 0.086, 0, thigh], [-0.275, 0.064, 0.07, 0, thigh], [-0.295, 0.063, 0.069, 0, thigh], [-0.37, 0.053, 0.057, -0.002, thigh], [-0.43, 0.05, 0.054, -0.006, knee], [-0.49, 0.046, 0.05, 0.002, shin], [-0.57, 0.049, 0.056, 0.014, shin], [-0.67, 0.039, 0.043, 0.01, shin], [-0.75, 0.031, 0.034, 0.003, shin], [-0.87, 0.029, 0.034, 0, shin]]
-      : [[0.04, 0.072, 0.088, 0.01, thigh], [-0.12, 0.08, 0.09, 0, thigh], [-0.285, 0.063, 0.069, 0, thigh], [-0.43, 0.05, 0.054, -0.006, knee], [-0.58, 0.048, 0.055, 0.013, shin], [-0.87, 0.029, 0.034, 0, shin]], fine ? 8 : 6,
-    (k) => (fine ? (k < 3 ? SHORTS : k === 3 ? HEM : k < 10 ? SKIN : SOCK) : k < 2 ? SHORTS : SKIN));
+      ? [[0.092, 0, 0, 0, thigh], [0.055, 0.066, 0.074, 0, thigh], [-0.03, 0.085, 0.096, 0.003, thigh], [-0.17, 0.076, 0.086, 0, thigh], [-0.275, 0.064, 0.07, 0, thigh], [-0.295, 0.063, 0.069, 0, thigh], [-0.37, 0.053, 0.057, -0.002, thigh], [-0.43, 0.05, 0.054, -0.006, knee], [-0.49, 0.046, 0.05, 0.002, shin], [-0.57, 0.049, 0.056, 0.014, shin], [-0.67, 0.039, 0.043, 0.01, shin], [-0.75, 0.031, 0.034, 0.003, shin], [-0.87, 0.029, 0.034, 0, shin]]
+      : [[0.092, 0, 0, 0, thigh], [0.045, 0.074, 0.084, 0, thigh], [-0.1, 0.083, 0.093, 0, thigh], [-0.285, 0.063, 0.069, 0, thigh], [-0.43, 0.05, 0.054, -0.006, knee], [-0.58, 0.048, 0.055, 0.013, shin], [-0.87, 0.029, 0.034, 0, shin]], fine ? 8 : 6,
+    (k) => (fine ? (k < 4 ? SHORTS : k === 4 ? HEM : k < 11 ? SKIN : SOCK) : k < 3 ? SHORTS : SKIN));
     // Shoes, with the ball of the foot over the pedal, and the pedal under them.
     m.along(0, fine
       ? [[-0.105, 0, 0, 0.03], [-0.095, 0.028, 0.016, 0.03], [-0.04, 0.043, 0.026, 0.036], [0.03, 0.043, 0.036, 0.045], [0.09, 0.034, 0.05, 0.06], [0.15, 0.033, 0.047, 0.058], [0.172, 0, 0, 0.05]]
@@ -295,7 +295,7 @@ function rider(m: Mould, fine: boolean): void {
     // Arms: short sleeves, and gloved hands over the hoods.
     m.stack(fine
       ? [[0.034, 0.012, 0.012, 0, up], [0.022, 0.036, 0.038, 0, up], [-0.025, 0.056, 0.06, 0, up], [-0.1, 0.054, 0.056, 0, up], [-0.18, 0.049, 0.05, 0, up], [-0.195, 0.048, 0.049, 0, up], [-0.26, 0.038, 0.039, 0, up], [-0.32, 0.036, 0.037, 0, elbow], [-0.38, 0.038, 0.038, 0, low], [-0.48, 0.032, 0.032, 0, low], [-0.63, 0.024, 0.026, 0, low]]
-      : [[0.028, 0.026, 0.028, 0, up], [-0.035, 0.056, 0.06, 0, up], [-0.19, 0.048, 0.05, 0, up], [-0.32, 0.036, 0.037, 0, elbow], [-0.63, 0.024, 0.026, 0, low]], fine ? 7 : 5,
+      : [[0.034, 0, 0, 0, up], [-0.035, 0.056, 0.06, 0, up], [-0.19, 0.048, 0.05, 0, up], [-0.32, 0.036, 0.037, 0, elbow], [-0.63, 0.024, 0.026, 0, low]], fine ? 7 : 5,
     (k) => (fine ? (k < 4 ? JERSEY : k === 4 ? TRIM : SKIN) : k < 2 ? JERSEY : SKIN));
     m.along(s * 0.204, fine
       ? [[-0.395, 0.024, 0.02, 0.92], [-0.44, 0.032, 0.022, 0.908], [-0.495, 0.031, 0.022, 0.903], [-0.525, 0, 0, 0.9]]
@@ -306,17 +306,17 @@ function rider(m: Mould, fine: boolean): void {
 /** A rider far down the road: the outline and the colours, and legs that still go round. */
 function far(m: Mould): void {
   const { bb, rear, front } = BIKE, h = B.hips, c = B.chest;
-  m.hoop(rear, WHEEL_R - 0.02, 0.022, 0.02, 7, 2, TYRE, B.wheelR);
-  m.hoop(front, WHEEL_R - 0.02, 0.022, 0.02, 7, 2, TYRE, B.wheelF);
+  m.hoop(rear, WHEEL_R - 0.02, 0.022, 0.02, 6, 2, TYRE, B.wheelR);
+  m.hoop(front, WHEEL_R - 0.02, 0.022, 0.02, 6, 2, TYRE, B.wheelF);
   m.tube([[...bb, 0.03], [0, 0.93, 0.288, 0.02]], 3, FRAME, B.bike);
   m.tube([[...rear, 0.02], [0, 0.82, -0.31, 0.03]], 3, FRAME, B.bike);
-  m.stack([[-0.07, 0.13, 0.1, 0.01, h], [0.09, 0.155, 0.112, 0, h], [0.4, 0.18, 0.115, 0, c], [0.52, 0, 0, 0, c]], 4, (k) => (k ? JERSEY : SHORTS), 0.5);
+  m.stack([[-0.12, 0, 0, 0.01, h], [0.09, 0.158, 0.112, 0, h], [0.4, 0.24, 0.13, 0, c], [0.52, 0, 0, 0, c]], 4, (k) => (k ? JERSEY : SHORTS), 0.5);
   m.stack([[-0.14, 0, 0, 0.02, B.head], [0.05, 0.1, 0.14, 0.01, B.head], [0.15, 0, 0, 0.01, B.head]], 4, (k) => (k ? JERSEY : SKIN));
   for (const s of [-1, 1]) {
     const L = s < 0, thigh = L ? B.thighL : B.thighR, shin = L ? B.shinL : B.shinR, up = L ? B.upperL : B.upperR, low = L ? B.lowerL : B.lowerR;
-    m.stack([[0.03, 0.09, 0.1, 0, thigh], [-0.43, 0.058, 0.06, 0, [thigh, shin, 0.5]], [-0.87, 0.036, 0.04, 0, shin]], 3, (k) => (k ? SKIN : SHORTS));
+    m.stack([[0.1, 0, 0, 0, thigh], [0, 0.1, 0.11, 0, thigh], [-0.43, 0.058, 0.06, 0, [thigh, shin, 0.5]], [-0.87, 0.036, 0.04, 0, shin]], 3, (k) => (k > 1 ? SKIN : SHORTS));
     m.along(0, [[-0.1, 0, 0, 0.03], [0.16, 0.045, 0.05, 0.055]], 3, SHOE, L ? B.footL : B.footR);
-    m.stack([[0.05, 0.055, 0.055, 0, up], [-0.32, 0.042, 0.042, 0, [up, low, 0.5]], [-0.64, 0.032, 0.032, 0, low]], 3, (k) => (k ? SKIN : JERSEY));
+    m.stack([[0.06, 0, 0, 0, up], [-0.02, 0.065, 0.065, 0, up], [-0.32, 0.042, 0.042, 0, [up, low, 0.5]], [-0.64, 0.032, 0.032, 0, low]], 3, (k) => (k > 1 ? SKIN : JERSEY));
   }
 }
 

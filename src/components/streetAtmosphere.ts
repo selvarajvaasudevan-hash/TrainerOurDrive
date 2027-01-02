@@ -143,13 +143,20 @@ export interface QualityTier {
   anisotropy: number;
   /** Ambient light from the picture of the sky (else a stronger plain sky light). */
   skyAmbient: boolean;
+  /** Trees nearer than this are drawn in detail, m. */
+  fineTrees: number;
+  /** Most tufts of grass drawn at once, and how far away the last of them are, m. */
+  tufts: number;
+  tuftReach: number;
+  /** How strongly the wind moves leaves, palms and grass: 0 for not at all. */
+  wind: number;
 }
 
 export const QUALITY: Record<Quality, QualityTier> = {
-  high: { shadowMap: 2048, shadowWidth: 140, maxPixelRatio: 2, skyAmbient: true, anisotropy: 16 },
-  medium: { shadowMap: 1024, shadowWidth: 120, maxPixelRatio: 1.5, skyAmbient: true, anisotropy: 16 },
-  low: { shadowMap: 1024, shadowWidth: 120, maxPixelRatio: 1, skyAmbient: false, anisotropy: 8 },
-  off: { shadowMap: 0, shadowWidth: 0, maxPixelRatio: 1, skyAmbient: false, anisotropy: 8 },
+  high: { shadowMap: 2048, shadowWidth: 140, maxPixelRatio: 2, skyAmbient: true, anisotropy: 16, fineTrees: 45, tufts: 1900, tuftReach: 42, wind: 1 },
+  medium: { shadowMap: 1024, shadowWidth: 120, maxPixelRatio: 1.5, skyAmbient: true, anisotropy: 16, fineTrees: 32, tufts: 900, tuftReach: 30, wind: 1 },
+  low: { shadowMap: 1024, shadowWidth: 120, maxPixelRatio: 1, skyAmbient: false, anisotropy: 8, fineTrees: 0, tufts: 0, tuftReach: 0, wind: 0 },
+  off: { shadowMap: 0, shadowWidth: 0, maxPixelRatio: 1, skyAmbient: false, anisotropy: 8, fineTrees: 0, tufts: 0, tuftReach: 0, wind: 0 },
 };
 
 /** `?q=high|medium|low|off` fixes the tier; null when absent or not one of those. */

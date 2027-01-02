@@ -1,4 +1,5 @@
 import { type Frame, toLocal } from '@/components/streetGeo';
+import { treeTag } from './species';
 import type { OverpassElement, OverpassJson } from './overpass';
 import { RouteIndex } from './routeIndex';
 import { kindCode, materialCode, parseColour, parseLength, parseNumber, roofCode } from './rules';
@@ -245,7 +246,7 @@ export function processPiece(json: OverpassJson, ctx: ParseContext): OsmPiece {
       if (el.lat === undefined || el.lon === undefined) continue;
       const [x, z] = toLocal(frame, el.lon, el.lat);
       if (!near(x, z)) continue;
-      if (t.natural === 'tree') trees.add(el.id, x, z, 0, 0);
+      if (t.natural === 'tree') trees.add(el.id, x, z, treeTag(t), 0);
       else if (t.highway === 'street_lamp') lamps.add(el.id, x, z, 0, 0);
       else if (t.highway === 'traffic_signals') signals.add(el.id, x, z, 0, 0);
       else if (t.highway === 'crossing') crossingNodes.push({ id: el.id, x, z });
@@ -272,12 +273,12 @@ export function processPiece(json: OverpassJson, ctx: ParseContext): OsmPiece {
         continue;
       }
       if (t.natural === 'tree_row') {
-        const dense = densify(line, 1);
+        const dense = densify(line, 1), tag = treeTag(t);
         let acc = 0, k = 0;
         for (let i = 0; i < dense.length; i++) {
           if (i > 0) acc += Math.hypot(dense[i]![0] - dense[i - 1]![0], dense[i]![1] - dense[i - 1]![1]);
           if (acc >= k * 7 && near(dense[i]![0], dense[i]![1])) {
-            trees.add(el.id * 1000 + Math.min(k, 999), dense[i]![0], dense[i]![1], 0, 0);
+            trees.add(el.id * 1000 + Math.min(k, 999), dense[i]![0], dense[i]![1], tag, 0);
           }
           if (acc >= k * 7) k++;
         }

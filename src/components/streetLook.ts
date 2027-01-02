@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import {
   type Haze, type Quality, type TimeOfDay, QUALITY, TOD, farPlaneFor, fogDensity, hazeColor, snapToTexel, sunDirection,
 } from './streetAtmosphere';
+import { SPECIES } from '@/osm/species';
+export { GRASS_GREEN, GREEN_RANGE, LEAF_GREEN, greenGrass, leafColors } from './streetGreens';
 import { applySurfaces, createSurfaceTexture } from './streetSurfaceLook';
+import { createTreeShape } from './streetTreeShapes';
+import { Vegetation } from './streetVegetation';
 import { mulberry32 } from './streetWorld';
 
 /** The street view's light, sky, haze and shadows. The numbers are in streetAtmosphere.ts. */
@@ -127,92 +131,10 @@ export function shadeCrowns(geo: THREE.BufferGeometry): void {
   for (let i = 0; i < c.count; i++) if (isLeaf(c, i)) scaleColor(c, i, 0.9 + 0.35 * n.getY(i));
 }
 
-// ---- greens ----
+// ---- trees ----
 
-/** What leaves and open grass look like (HSL as on a screen, all 0..1), and how far one tree may be from it. */
-export const LEAF_GREEN = { h: 92 / 360, s: 0.4, l: 0.36 };
-export const GRASS_GREEN = { h: 88 / 360, s: 0.34 };
-export const GREEN_RANGE = { h: 10 / 360, s: 0.08, l: 0.08 };
-/** The tints the scenery gives its trees: the middle of each range and half its width. */
-const TREE_TINT = { h: [0.27, 0.025], s: [0.5, 0.05], l: [0.5, 0.1] } as const;
-const hsl = { h: 0, s: 0, l: 0 };
-const within = (v: number, [mid, half]: readonly [number, number]) => Math.min(1, Math.max(-1, (v - mid) / half));
-
-/** Turns the trees' tints (3 numbers each, linear) into leaf colours: trees still differ, but each one is plainly green. */
-export function leafColors(tints: Float32Array): Float32Array {
-  const c = new THREE.Color(), out = new Float32Array(tints.length);
-  for (let i = 0; i < tints.length; i += 3) {
-    c.setRGB(tints[i]!, tints[i + 1]!, tints[i + 2]!).getHSL(hsl);
-    c.setHSL(
-      LEAF_GREEN.h + within(hsl.h, TREE_TINT.h) * GREEN_RANGE.h,
-      LEAF_GREEN.s * (1 + within(hsl.s, TREE_TINT.s) * GREEN_RANGE.s),
-      LEAF_GREEN.l * (1 + within(hsl.l, TREE_TINT.l) * GREEN_RANGE.l),
-      THREE.SRGBColorSpace,
-    );
-    out.set([c.r, c.g, c.b], i);
-  }
-  return out;
-}
-
-/** Open land in hot regions is painted between straw and olive: make it grass. Leaves soil, sand, farmland, paving and paint alone. */
-export function greenGrass(geo: THREE.BufferGeometry): void {
-  const a = geo.getAttribute('color') as Attr, c = new THREE.Color();
-  for (let i = 0; i < a.count; i++) {
-    c.setRGB(a.getX(i), a.getY(i), a.getZ(i)).getHSL(hsl, THREE.SRGBColorSpace);
-    if (hsl.h < 60 / 360 || hsl.h > 80 / 360 || hsl.s < 0.12 || hsl.s > 0.4) continue;
-    c.setHSL(GRASS_GREEN.h, GRASS_GREEN.s, hsl.l * 0.94, THREE.SRGBColorSpace);
-    a.setXYZ(i, c.r, c.g, c.b);
-  }
-}
-const CLUMPS: readonly [x: number, y: number, z: number, rx: number, ry: number][] = [
-  [0, 3.35, 0, 1.75, 1.7],
-  [0.55, 4.35, -0.35, 1.25, 1.15],
-  [-0.75, 3.9, 0.55, 1.15, 1.0],
-];
-
-/**
- * A tree the size of the kit's: a thin trunk and uneven clumps of leaves, rounded so light rolls over
- * them, dark underneath and inside. `fine` is for near trees; the other is about as cheap as the kit's.
- */
-export function createTreeGeometry(fine: boolean): THREE.BufferGeometry {
-  const pos: number[] = [], nor: number[] = [], col: number[] = [];
-  const trunk = new THREE.CylinderGeometry(0.1, 0.17, 2.4, fine ? 6 : 3, 1, true).translate(0, 1.2, 0).toNonIndexed();
-  const tp = trunk.getAttribute('position'), tn = trunk.getAttribute('normal');
-  const bark = new THREE.Color('#8a7358'), leaf = new THREE.Color().setHSL(LEAF_GREEN.h, LEAF_GREEN.s, LEAF_GREEN.l, THREE.SRGBColorSpace);
-  for (let i = 0; i < tp.count; i++) {
-    const k = 0.9 - 0.25 * tp.getY(i);
-    pos.push(tp.getX(i), tp.getY(i), tp.getZ(i));
-    nor.push(tn.getX(i), tn.getY(i), tn.getZ(i));
-    // Each tree's own colour is its leaves': divide that out of the trunk.
-    col.push((bark.r / leaf.r) * k, (bark.g / leaf.g) * k, (bark.b / leaf.b) * k);
-  }
-  trunk.dispose();
-  const v = new THREE.Vector3();
-  CLUMPS.forEach(([cx, cy, cz, rx, ry], k) => {
-    if (!fine && k === 2) return;
-    const g = new THREE.IcosahedronGeometry(1, fine && k < 2 ? 1 : 0);
-    const p = g.getAttribute('position');
-    for (let i = 0; i < p.count; i++) {
-      v.set(p.getX(i), p.getY(i), p.getZ(i));
-      // Push each corner in or out; by its direction, so the corners of neighbouring faces stay together.
-      const r = 0.84 + 0.36 * patch(Math.round(v.x * 50) / 22 + k * 7, Math.round(v.z * 50) / 22 + Math.round(v.y * 50) / 15, 1, 5);
-      const x = cx + v.x * r * rx, y = cy + v.y * r * ry, z = cz + v.z * r * rx;
-      pos.push(x, y, z);
-      const n = new THREE.Vector3(x, (y - 3.5) * 1.1, z).normalize().multiplyScalar(0.7).addScaledVector(v, 0.6).normalize();
-      nor.push(n.x, n.y, n.z);
-      const up = Math.min(1, Math.max(0, (y - 1.9) / 3.2));
-      const shade = (0.55 + 0.6 * up) * (0.8 + 0.25 * r);
-      col.push(shade, shade, shade);
-    }
-    g.dispose();
-  });
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Array<number>((pos.length / 3) * 2).fill(0), 2));
-  return geo;
-}
+/** An ordinary leafy tree, in detail (`fine`) or plain. All kinds are in streetTreeShapes.ts. */
+export const createTreeGeometry = (fine: boolean): THREE.BufferGeometry => createTreeShape(SPECIES.round, fine);
 
 // ---- sky ----
 
@@ -368,16 +290,14 @@ export interface StreetLook {
   surfaces(m: THREE.MeshLambertMaterial): void;
   /** Lets the glass in a wall's picture mirror a little of the sky, and keeps the picture sharp along the street. */
   glass(m: THREE.MeshLambertMaterial, panes: typeof WINDOW_GLASS | typeof SHOP_GLASS): void;
-  /** Trees: near and far ones, and their leafy material. */
-  readonly trees: { near: THREE.BufferGeometry; far: THREE.BufferGeometry; material: THREE.MeshLambertMaterial };
+  /** Trees, shrubs and grass of all chunks. */
+  readonly plants: Vegetation;
   /** Keep the light around the rider (at x, y, z, heading tx, tz) and the sky around the camera. */
   follow(x: number, y: number, z: number, tx: number, tz: number, now: number): void;
   /** The colour (linear) of the land round here, for the land beyond what is built. */
   setFarGround(r: number, g: number, b: number): void;
   /** Is a thing at (x, z) with this radius near enough to cast a shadow we can see? */
   casts(x: number, z: number, radius: number): boolean;
-  /** Is it near enough for its trees to be drawn in detail? */
-  near(x: number, z: number, radius: number): boolean;
   dispose(): void;
 }
 
@@ -427,17 +347,7 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
   const surface = createSurfaceTexture(groundAnisotropy(opts.quality));
   const masks: THREE.Texture[] = [];
   const blobs = new Blobs();
-  const trees = { near: createTreeGeometry(true), far: createTreeGeometry(false), material: new THREE.MeshLambertMaterial({ vertexColors: true }) };
-  trees.material.onBeforeCompile = (shader) => {
-    shader.uniforms.uNoise = { value: noise };
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vLeaf;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLeaf = vec2(position.x + position.y * 0.6, position.z - position.y * 0.8) + instanceMatrix[3].xz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vLeaf;\nuniform sampler2D uNoise;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.65 + 0.7 * texture2D(uNoise, vLeaf * 0.13).r;');
-  };
-  trees.material.customProgramCacheKey = () => 'street-leaves';
+  const plants = new Vegetation(scene, noise, blobs);
   let quality = opts.quality, tod = opts.tod;
   let dir = sunDirection(tod, lat);
   let ambient: THREE.WebGLRenderTarget | null = null;
@@ -484,7 +394,7 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
 
   const look: StreetLook = {
     blobs,
-    trees,
+    plants,
     get quality() {
       return quality;
     },
@@ -510,6 +420,7 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       sun.shadow.map?.dispose();
       sun.shadow.map = null;
       blobs.show(tier.shadowMap === 0);
+      plants.setQuality(q);
       applyLight();
     },
     setTimeOfDay(t) {
@@ -589,9 +500,6 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       // The square's half diagonal, and a little for long shadows that reach in from outside.
       return Math.hypot(x - centre.x, z - centre.z) < QUALITY[quality].shadowWidth * 0.71 + radius + 15;
     },
-    near(x, z, radius) {
-      return (quality === 'high' || quality === 'medium') && Math.hypot(x - camera.position.x, z - camera.position.z) < radius + 45;
-    },
     dispose() {
       ambient?.dispose();
       pmrem?.dispose();
@@ -601,9 +509,7 @@ export function createStreetLook(renderer: THREE.WebGLRenderer, scene: THREE.Sce
       domeGeometry.dispose();
       skyMaterial.dispose();
       blobs.dispose();
-      trees.near.dispose();
-      trees.far.dispose();
-      trees.material.dispose();
+      plants.dispose();
       sun.dispose();
       hemi.dispose();
       scene.environment = null;

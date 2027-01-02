@@ -12,9 +12,11 @@ import {
 } from '@/osm/rules';
 import { BUILDING_FLAG, LAND, LINE_FLAG } from '@/osm/types';
 import { KIND } from '@/osm/rules';
+import { chooseSpecies, SPECIES } from '@/osm/species';
 import type { BuildingRef, LineRef, OsmWorld } from '@/osm/world';
 import { BLEND_MAX_DY_M, type Centerline, bendLimits, earlierLeg, forSamplesIn, groundAt, nearestRoute, roadAt } from './streetGeo';
 import { type InstanceBatch, InstanceList, emptyBatch } from './streetOsmKit';
+import { type ChunkPlants, GRASS_REACH_M, type GroundQuad, Planter, scatterGrass } from './streetPlants';
 import { SIGNS_PER_ATLAS, signUv } from './streetOsmTextures';
 import { KERB_FACE, SURFACE, alongOrigin, surfaceV } from './streetSurface';
 import { Builder, KERB_HEIGHT, PALETTE, SIDEWALK_WIDTH, col, distToRoad, mulberry32, pointInRing } from './streetWorld';
@@ -84,6 +86,8 @@ export interface OsmChunkInput {
   look: LookKind;
   drive: DriveSide;
   seed: number;
+  /** Also work out the plants of the new look: the trees alone, or the grass and shrubs as well. */
+  plants?: 'trees' | 'all';
 }
 
 export interface OsmChunkGeometry {
@@ -100,6 +104,8 @@ export interface OsmChunkGeometry {
   lamps: InstanceBatch;
   signals: InstanceBatch;
   cars: InstanceBatch;
+  /** The same trees with a kind and a shape each, and the grass: only when asked for. */
+  plants: ChunkPlants | null;
   counts: { buildings: number; trees: number; lamps: number; signals: number; cars: number; roads: number; skipped: number };
   /** Buildings this chunk drew (and now holds the claim on). */
   claimed: number[];
@@ -131,6 +137,9 @@ const GROUND_BY_LOOK: Record<LookKind, [string, string]> = {
   temperate: [PALETTE.ground, PALETTE.groundFar],
   tropical: ['#b5b98a', '#a3a878'],
 };
+/** How well wild grass does on each kind of land (see LAND), 0..1. None on sand, water or a mown pitch; in town only as a fringe along the pavement. */
+const TOWN_FRINGE_M = 0.8;
+const GRASS_ON: Record<number, number> = { [LAND.none]: 1, [LAND.grass]: 1, [LAND.wood]: 0.7, [LAND.farm]: 0.3, [LAND.urban]: 0.8 };
 const LAND_OFFSETS = [0, 3, 6, 10, 15, 20, 26, 33, 42, 52, 64, 80, 100, 125, 150];
 
 function roadColour(cls: number, surface: number): string {
@@ -396,6 +405,8 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   rows.push(i1);
   const landXZ = new Map<number, [number, number]>();
   const rowOf = new Map<number, number>();
+  /** The ground by the road as it was built, for the grass to stand on. */
+  const wet = new Set<number>(), verge: GroundQuad[] = [];
   const landVertex = (i: number, s: -1 | 1, off: number): { idx: number; cls: number } => {
     const lateral = s * (outer(i, s) - 0.05 + off);
     const [x, yRoad, z] = at(i, lateral, 0);
@@ -413,6 +424,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     const idx = ground.vert(x, y + (cls === LAND.water ? -0.45 : -0.03), z, c);
     landXZ.set(idx, [x, z]);
     rowOf.set(idx, i);
+    if (cls === LAND.water) wet.add(idx);
     return { idx, cls };
   };
   for (const s of [-1, 1] as const) {
@@ -431,6 +443,10 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
             if (onForeignRoad(cx, cz, row) || onForeignRoad((q[0]![0] + q[2]![0]) / 2, (q[0]![1] + q[2]![1]) / 2, row)) continue;
           }
           ground.quad(prev[k]!, prev[k + 1]!, cur[k + 1]!, cur[k]!, 0, 1, 0);
+          if (inp.plants === 'all' && LAND_OFFSETS[k]! < GRASS_REACH_M && !prof.bridge[i - i0]) {
+            const v = [prev[k]!, prev[k + 1]!, cur[k + 1]!, cur[k]!] as const;
+            if (!v.some((c) => wet.has(c))) verge.push({ v, off: LAND_OFFSETS[k]! });
+          }
         }
       }
       prev = cur;
@@ -735,11 +751,20 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
   const inBuilding = (x: number, z: number): boolean => kept.some((b) => pointInRing(b.ring, x, z));
   const treeTint = (id: number) => new THREE.Color().setHSL(0.27 + 0.05 * (unit(id, 41) - 0.5), 0.45 + 0.1 * unit(id, 42), 0.5 + 0.2 * (unit(id, 43) - 0.5));
   const mappedTrees = world.treesIn(box);
+  const planter = new Planter();
+  /** The same tree for the new look. Its own numbers decide its kind and shape, so the old look's trees stay as they were. */
+  const plant = (x: number, y: number, z: number, id: number, mapped: boolean, tag: number, where: 'street' | 'wood') => {
+    if (!inp.plants) return;
+    const r = nearestRoute(cl, x, z);
+    planter.add(chooseSpecies(tag, look, unit(id, 100), where), x, y, z, id, treeTint(id), r.d - routeHalfAt(r.i), mapped ? id : 0);
+  };
   for (const t of mappedTrees) {
     const x = t.set.x[t.i]!, z = t.set.z[t.i]!, id = t.set.id[t.i]!;
     const tr = distToRoad(cl, near0, near1, x, z);
     if (tr.d > PROP_REACH_M + 30 || tr.d < half(tr.i) + 0.3 || inBuilding(x, z) || !ownSide(x, z) || inRoad(x, z)) continue;
-    trees.add(x, groundAt(cl, x, z, near0, near1), z, unit(id, 40) * 6.28, 0.8 + 0.55 * unit(id, 44), treeTint(id));
+    const y = groundAt(cl, x, z, near0, near1);
+    trees.add(x, y, z, unit(id, 40) * 6.28, 0.8 + 0.55 * unit(id, 44), treeTint(id));
+    plant(x, y, z, id, true, t.set.a[t.i]!, 'street');
     counts.trees++;
   }
   // Where the map has few trees, the sides of the road get a sparse generic row, so it isn't bare.
@@ -752,7 +777,9 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
         const p = at(i, lateral, 0);
         const cls = world.landAt(p[0], p[2]);
         if (cls === LAND.water || inBuilding(p[0], p[2]) || inRoad(p[0], p[2])) continue;
-        trees.add(p[0], groundAt(cl, p[0], p[2], near0, near1), p[2], rand() * 6.28, 0.75 + rand() * 0.5, treeTint(d * 3 + s));
+        const y = groundAt(cl, p[0], p[2], near0, near1);
+        trees.add(p[0], y, p[2], rand() * 6.28, 0.75 + rand() * 0.5, treeTint(d * 3 + s));
+        plant(p[0], y, p[2], d * 3 + s, false, 0, 'street');
         counts.trees++;
       }
     }
@@ -770,11 +797,58 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
         if (world.landAt(p[0] + (jz - 0.5) * 4, p[2]) !== LAND.wood || !ownSide(p[0], p[2]) || inRoad(p[0], p[2])) continue;
         if (unit(i * 7 + off * 13 + s, 71) > 0.55) continue;
         if (wood >= MAX_WOOD_TREES) break woodLoop;
-        trees.add(p[0], groundAt(cl, p[0], p[2], near0, near1), p[2], jz * 6.28, 0.9 + 0.7 * jx, treeTint(i * 1000 + off));
+        const y = groundAt(cl, p[0], p[2], near0, near1);
+        trees.add(p[0], y, p[2], jz * 6.28, 0.9 + 0.7 * jx, treeTint(i * 1000 + off));
+        plant(p[0], y, p[2], i * 1000 + off + (s > 0 ? 500 : 0), false, 0, 'wood');
         wood++;
         counts.trees++;
       }
     }
+  }
+
+  // ---- grass and small shrubs, for the new look ----
+  let plants: ChunkPlants | null = inp.plants ? { trees: planter.list(), shrubs: null, tufts: null } : null;
+  if (plants && inp.plants === 'all') {
+    const pad = GRASS_REACH_M + 20;
+    const by = (b: { minX: number; minZ: number; maxX: number; maxZ: number }, hw: number) =>
+      b.maxX + hw > minX - pad && b.minX - hw < maxX + pad && b.maxZ + hw > minZ - pad && b.minZ - hw < maxZ + pad;
+    const ways = [
+      ...cands.filter((c) => !(c.ref.set.flags[c.ref.i]! & LINE_FLAG.tunnel)).map((c) => ({ c, hw: wayHalf(c.ref.set, c.ref.i) + 0.35 })),
+      ...candidatesFor(world.railsIn(box), box.minX, box.minZ, box.maxX, box.maxZ).map((c) => ({ c, hw: 2.1 })),
+    ].filter(({ c, hw }) => by(c, hw));
+    const houses = buildingRefs
+      .map((ref) => buildingRings(ref)[0] ?? [])
+      .filter((ring) => ring.length > 2)
+      .map((ring) => ({ ring, minX: Math.min(...ring.map((p) => p[0])), maxX: Math.max(...ring.map((p) => p[0])), minZ: Math.min(...ring.map((p) => p[1])), maxZ: Math.max(...ring.map((p) => p[1])) }))
+      .filter((h) => by(h, 0));
+    /** How far the route's road and its sidewalks reach to either side at sample i; the most it can be where another chunk decides. */
+    const paved = (i: number): number => {
+      if (i < i0 || i > i1) return MAX_HALF_M + 0.3 + SIDEWALK_WIDTH;
+      let m = 0;
+      for (let j = Math.max(i0, i - 2); j <= Math.min(i1, i + 2); j++) m = Math.max(m, outer(j, -1), outer(j, 1));
+      return m;
+    };
+    const grows = (x: number, z: number): number => {
+      const well = GRASS_ON[world.landAt(x, z)] ?? 0;
+      if (!well) return 0;
+      const r = nearestRoute(cl, x, z), town = world.landAt(x, z) === LAND.urban;
+      if (town && !Number.isFinite(r.d)) return 0;
+      if (Number.isFinite(r.d)) {
+        // Across the road, not to the nearest sample of its line, which can be a step further on.
+        const across = Math.abs((z - cl.z[r.i]!) * cl.tx[r.i]! - (x - cl.x[r.i]!) * cl.tz[r.i]!);
+        const beside = Math.min(r.d, across) - paved(r.i);
+        if (beside < 0.12 || (town && beside > TOWN_FRINGE_M)) return 0;
+      }
+      for (const { c, hw } of ways) {
+        if (x < c.minX - hw || x > c.maxX + hw || z < c.minZ - hw || z > c.maxZ + hw) continue;
+        if (nearOnWay(c.ref.set, c.ref.i, x, z).d < hw) return 0;
+      }
+      for (const h of houses) if (x > h.minX && x < h.maxX && z > h.minZ && z < h.maxZ && pointInRing(h.ring, x, z)) return 0;
+      return well;
+    };
+    const shrubs = new Planter();
+    const tufts = scatterGrass(ground, verge, 0, grows, (x, y, z, s) => shrubs.add(SPECIES.bush, x, y, z, s, treeTint(s), Infinity, 0, 0.55));
+    plants = { ...plants, shrubs: shrubs.list(), tufts };
   }
   for (const l of world.lampsIn(box)) {
     const x = l.set.x[l.i]!, z = l.set.z[l.i]!;
@@ -825,6 +899,7 @@ export function buildOsmChunk(inp: OsmChunkInput): OsmChunkGeometry {
     lamps: lamps.count ? lamps.batch() : emptyBatch(),
     signals: signals.count ? signals.batch() : emptyBatch(),
     cars: cars.count ? cars.batch() : emptyBatch(),
+    plants,
     counts,
     claimed,
     deps: [...deps],

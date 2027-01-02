@@ -16,7 +16,7 @@ import { TILE_ZOOM, TileStore, lonLatToTile } from './streetTiles';
 import { CHUNK_M, buildChunk, createWindowTexture, hashString } from './streetWorld';
 import { SELF_COLOR, riderColor } from './riderColors';
 import { OLD_LOOK, QUALITY, QualityGovernor, Throttled, effectiveLook, hazeFor, lookEnabled, startingQuality } from './streetAtmosphere';
-import { SHOP_GLASS, WINDOW_GLASS, createStreetLook, greenGrass, leafColors, meanColor, shadeCrowns, shadeWallBases, varyColors } from './streetLook';
+import { SHOP_GLASS, WINDOW_GLASS, createStreetLook, greenGrass, meanColor, shadeCrowns, shadeWallBases, varyColors } from './streetLook';
 import { useStreetSettings } from './streetSettings';
 
 export interface Route3DStreetProps {
@@ -62,7 +62,8 @@ interface ChunkEntry {
   /** Where the chunk is, to tell whether its shadows can be seen, and the meshes that cast them. */
   at?: { x: number; z: number; r: number };
   casters?: THREE.Object3D[];
-  trees?: THREE.InstancedMesh;
+  /** Built without grass, for a quality level that has none. */
+  bare?: boolean;
   /** The colour of its land away from the road. */
   land?: [number, number, number] | null;
   /** `?osmdebug=1` only: what the chunk drew near the road. */
@@ -306,12 +307,13 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       const [a, b] = chunkRange(k);
       return tilesFor(cl, frame, a, Math.min(b, cl.totalDistance));
     };
+    const grassy = () => fx !== null && QUALITY[fx.quality].tufts > 0;
     const makeChunk = (k: number): void => {
       const [d0, d1] = chunkRange(k);
       const group = new THREE.Group();
       const disposables: { dispose(): void }[] = [];
       const casters: THREE.Object3D[] = [];
-      const extra: Pick<ChunkEntry, 'at' | 'casters' | 'trees' | 'land'> = fx ? { at: placeOf(k), casters } : {};
+      const extra: Pick<ChunkEntry, 'at' | 'casters' | 'land' | 'bare'> = fx ? { at: placeOf(k), casters } : {};
       const add = (g: THREE.BufferGeometry | null, m: THREE.Material, cast: boolean, receive: boolean) => {
         if (!g) return;
         if (fx) {
@@ -340,7 +342,7 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         const mid = Math.min(cl.n - 1, Math.round((d0 + d1) / 2 / cl.step));
         const [lon, lat] = toLonLat(frame, cl.x[mid]!, cl.z[mid]!);
         const debug: OsmDebugRecord[] | undefined = debugOn ? [] : undefined;
-        const geo = buildOsmChunk({ cl, d0, d1, world: loader.world, look: regionAt(lat, lon).look, drive, seed: k, chunk: k, claims, isLive: (o) => chunks.has(o), ...(debug ? { debug } : {}) });
+        const geo = buildOsmChunk({ cl, d0, d1, world: loader.world, look: regionAt(lat, lon).look, drive, seed: k, chunk: k, claims, isLive: (o) => chunks.has(o), ...(fx ? { plants: grassy() ? 'all' as const : 'trees' as const } : {}), ...(debug ? { debug } : {}) });
         if (debug) {
           const outline = debugOutlines(debug, cl);
           if (outline) {
@@ -364,21 +366,16 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
           [geo.signals, osmKit.signal, true],
           [geo.cars, osmKit.car, true],
         ] as const) {
+          // The new look draws all chunks' trees together.
+          if (fx && geometry === osmKit.tree) continue;
           const mesh = instancedMesh(osmKit, geometry, batch, cast);
           if (mesh) {
             if (fx) {
               // Skip what is behind the camera, and give each thing a soft blob for when there are no shadows.
               mesh.frustumCulled = true;
               casters.push(mesh);
-              if (geometry === osmKit.tree) {
-                mesh.material = fx.trees.material;
-                mesh.geometry = fx.trees.far;
-                if (batch.colors) mesh.instanceColor = new THREE.InstancedBufferAttribute(leafColors(batch.colors), 3);
-                extra.trees = mesh;
-              }
-              const size = geometry === osmKit.car ? [2.6, 5.4] : geometry === osmKit.tree ? [4.6, 4.6] : null;
-              if (size) {
-                const blob = fx.blobs.underEach(mesh, size[0]!, size[1]!);
+              if (geometry === osmKit.car) {
+                const blob = fx.blobs.underEach(mesh, 2.6, 5.4);
                 group.add(blob);
                 disposables.push({ dispose: () => (fx.blobs.forget(blob), blob.dispose()) });
               }
@@ -386,6 +383,11 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
             group.add(mesh);
             disposables.push({ dispose: () => mesh.dispose() });
           }
+        }
+        if (fx && geo.plants) {
+          extra.bare = !geo.plants.tufts;
+          fx.plants.set(k, geo.plants);
+          disposables.push({ dispose: () => fx.plants.drop(k) });
         }
         scene.add(group);
         // A chunk that is on another leg of the same road has been drawing this one's road as a side street: redo it.
@@ -572,6 +574,8 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
       if (newTime) fx?.setTimeOfDay(newTime);
       if (newTier && fx) {
         fx.setQuality(newTier);
+        // Grass wasn't worked out for a level without it: build those chunks again, a few at a time.
+        if (grassy()) for (const c of chunks.values()) if (c.bare) c.sig = '\u0000stale';
         renderer.setPixelRatio(pixelRatio());
         resize();
       }
@@ -703,9 +707,8 @@ export function Route3DStreet({ route, distance, riding, others, full = false, o
         for (const c of chunks.values()) {
           const cast = c.at ? fx.casts(c.at.x, c.at.z, c.at.r) : true;
           for (const o of c.casters ?? []) o.castShadow = cast;
-          // Detailed trees near the rider, simple ones beyond.
-          if (c.trees && c.at) c.trees.geometry = fx.near(c.at.x, c.at.z, c.at.r) ? fx.trees.near : fx.trees.far;
         }
+        fx.plants.update(camera, fx.casts, now);
       } else old?.follow(rp.x, rp.y, rp.z, camera);
 
       renderer.render(scene, camera);

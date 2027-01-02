@@ -6,7 +6,7 @@
  */
 
 /** Bump when the shape or meaning of a piece changes: cached pieces of another version are ignored. */
-export const OSM_DATA_VERSION = 2;
+export const OSM_DATA_VERSION = 3;
 
 /** Features are kept this far from the route, m. */
 export const CORRIDOR_M = 250;
@@ -81,7 +81,7 @@ export interface PointSet {
   id: Float64Array;
   x: Float32Array;
   z: Float32Array;
-  /** Per kind of point: a variety, or a direction in radians, or the width of the road under a crossing. */
+  /** Per kind of point: a variety (for a tree, its TREE_TAG), or a direction in radians, or the width of the road under a crossing. */
   a: Float32Array;
   b: Float32Array;
 }
